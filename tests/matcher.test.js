@@ -43,3 +43,120 @@ describe("Task 1: splitPhone ITU country code parsing", () => {
     });
   });
 });
+
+describe("Task 2: repeatable section index extraction and fallback", () => {
+  const baseProfile = {
+    personal: { firstName: "Aarav", lastName: "Sharma", email: "aarav@example.com" },
+    education: [
+      { college: "NIT Surathkal", degree: "B.Tech", branch: "CSE", cgpa: "9.1", gradYear: "2026" }
+    ],
+    experience: [
+      { company: "Acme Corp", role: "SWE Intern", startDate: "2025-05-01", endDate: "2025-07-31" }
+    ],
+    projects: []
+  };
+
+  it("ignores auto-generated trailing digits like input-17, mui-123, cgpa2023", () => {
+    const matches = matcher.matchFields(
+      [
+        {
+          tagName: "input",
+          type: "text",
+          id: "input-17",
+          name: "input-17",
+          labelText: "College Name",
+          sectionHeadingText: "Education"
+        },
+        {
+          tagName: "input",
+          type: "text",
+          id: "mui-123",
+          name: "mui-123",
+          labelText: "Degree",
+          sectionHeadingText: "Education"
+        },
+        {
+          tagName: "input",
+          type: "text",
+          id: "cgpa2023",
+          name: "cgpa2023",
+          labelText: "CGPA",
+          sectionHeadingText: "Education"
+        }
+      ],
+      baseProfile
+    );
+
+    assert.equal(matches[0].key, "education.college");
+    assert.equal(matches[0].sectionIndex, 0);
+    assert.equal(matches[0].value, "NIT Surathkal");
+    assert.equal(matches[1].key, "education.degree");
+    assert.equal(matches[1].sectionIndex, 0);
+    assert.equal(matches[1].value, "B.Tech");
+    assert.equal(matches[2].key, "education.cgpa");
+    assert.equal(matches[2].sectionIndex, 0);
+    assert.equal(matches[2].value, "9.1");
+  });
+
+  it("supports genuine index delimiters ([n], _n_, -n-, --n--, keyword+sep+n) and rejects > 20", () => {
+    const profile2 = {
+      ...baseProfile,
+      education: [
+        baseProfile.education[0],
+        { college: "DPS Delhi", degree: "12th", branch: "Science", cgpa: "9.5", gradYear: "2022" }
+      ]
+    };
+
+    const oneBased = matcher.matchFields(
+      [
+        { tagName: "input", type: "text", name: "education_1_school", labelText: "College" },
+        { tagName: "input", type: "text", name: "education_2_school", labelText: "College" }
+      ],
+      profile2
+    );
+    assert.equal(oneBased[0].sectionIndex, 0);
+    assert.equal(oneBased[0].value, "NIT Surathkal");
+    assert.equal(oneBased[1].sectionIndex, 1);
+    assert.equal(oneBased[1].value, "DPS Delhi");
+
+    const zeroBased = matcher.matchFields(
+      [
+        { tagName: "input", type: "text", name: "education[0][college]", labelText: "College" },
+        { tagName: "input", type: "text", name: "education_2_school", labelText: "College" }
+      ],
+      {
+        ...profile2,
+        education: [
+          ...profile2.education,
+          { college: "High School", degree: "10th", branch: "", cgpa: "", gradYear: "2020" }
+        ]
+      }
+    );
+    assert.equal(zeroBased[0].sectionIndex, 0);
+    assert.equal(zeroBased[1].sectionIndex, 2);
+    assert.equal(zeroBased[1].value, "High School");
+
+    const over20 = matcher.matchFields(
+      [
+        { tagName: "input", type: "text", name: "education_2023_college", labelText: "College" }
+      ],
+      baseProfile
+    );
+    assert.equal(over20[0].sectionIndex, 0);
+    assert.equal(over20[0].value, "NIT Surathkal");
+  });
+
+  it("falls back to sequential counter when explicit index >= profile array length", () => {
+    const matches = matcher.matchFields(
+      [
+        { tagName: "input", type: "text", name: "education[5][college]", labelText: "College" },
+        { tagName: "input", type: "text", name: "education[5][degree]", labelText: "Degree" }
+      ],
+      baseProfile
+    );
+    assert.equal(matches[0].sectionIndex, 0);
+    assert.equal(matches[0].value, "NIT Surathkal");
+    assert.equal(matches[1].sectionIndex, 0);
+    assert.equal(matches[1].value, "B.Tech");
+  });
+});

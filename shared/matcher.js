@@ -1372,13 +1372,25 @@
    */
   function extractExplicitIndex(desc) {
     const raw = [desc?.name, desc?.id, desc?.dataAttributesText].filter(Boolean).join(" ");
-    const bracketMatch = raw.match(/(?:edu|education|exp|experience|work|proj|project)[^\d]{0,12}(\d+)/i);
-    if (bracketMatch) {
-      return Number.parseInt(bracketMatch[1], 10);
-    }
-    const trailingMatch = raw.match(/(\d+)$/);
-    if (trailingMatch) {
-      return Number.parseInt(trailingMatch[1], 10);
+    if (!raw) return null;
+
+    const patterns = [
+      /\[(\d+)\]/,
+      /(?:edu|education|exp|experience|work|proj|project)[_\-.\s[]+(\d+)\b/i,
+      /--(\d+)--/,
+      /_(\d+)_/,
+      /-(\d+)-/
+    ];
+
+    for (const re of patterns) {
+      const m = raw.match(re);
+      if (m) {
+        const num = Number.parseInt(m[1], 10);
+        if (Number.isFinite(num) && num >= 0 && num <= 20) {
+          return num;
+        }
+        return null;
+      }
     }
     return null;
   }
@@ -1754,9 +1766,17 @@
       let sectionIndex = 0;
 
       if (group in groupState) {
+        const groupArray = Array.isArray(profile?.[group]) ? profile[group] : [];
         const explicitIdx = extractExplicitIndex(item.desc);
-        if (explicitIdx !== null) {
-          sectionIndex = groupZeroBased[group] ? explicitIdx : Math.max(0, explicitIdx - 1);
+        const candidateIdx =
+          explicitIdx !== null
+            ? groupZeroBased[group]
+              ? explicitIdx
+              : Math.max(0, explicitIdx - 1)
+            : null;
+
+        if (candidateIdx !== null && candidateIdx < groupArray.length) {
+          sectionIndex = candidateIdx;
           groupState[group].index = sectionIndex;
           groupState[group].seenSubKeys.add(subKey);
         } else {
