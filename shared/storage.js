@@ -554,23 +554,29 @@
       return { valid: false, errors, normalized: null };
     }
 
-    const profiles = Array.isArray(raw.profiles)
-      ? raw.profiles.map(normalizeProfile)
-      : [];
-    const answers = Array.isArray(raw.answers)
-      ? raw.answers.map(normalizeAnswer).filter((a) => a.question || a.answer)
-      : [];
-    const applications = Array.isArray(raw.applications)
-      ? raw.applications.map(normalizeApplication)
-      : [];
-    const settings = raw.settings ? normalizeSettings(raw.settings, profiles) : null;
+    const profiles =
+      raw.profiles !== undefined ? raw.profiles.map(normalizeProfile) : undefined;
+    const answers =
+      raw.answers !== undefined
+        ? raw.answers.map(normalizeAnswer).filter((a) => a.question || a.answer)
+        : undefined;
+    const applications =
+      raw.applications !== undefined
+        ? raw.applications.map(normalizeApplication)
+        : undefined;
+    const settings =
+      raw.settings !== undefined
+        ? normalizeSettings(raw.settings, profiles || [])
+        : undefined;
 
-    profiles.forEach((prof, idx) => {
-      const check = validateProfile(prof);
-      if (!check.valid) {
-        check.errors.forEach((msg) => errors.push(`Profile ${idx + 1}: ${msg}`));
-      }
-    });
+    if (profiles) {
+      profiles.forEach((prof, idx) => {
+        const check = validateProfile(prof);
+        if (!check.valid) {
+          check.errors.forEach((msg) => errors.push(`Profile ${idx + 1}: ${msg}`));
+        }
+      });
+    }
 
     if (errors.length > 0) {
       return { valid: false, errors, normalized: null };
@@ -590,23 +596,55 @@
     }
 
     const incoming = check.normalized;
+    const current = await getAllData();
+
     if (mode === "replace") {
-      const profiles =
-        incoming.profiles.length > 0
-          ? incoming.profiles
-          : [createEmptyProfile("Internship")];
-      const settings = normalizeSettings(incoming.settings || {}, profiles);
-      const answers = incoming.answers;
-      const applications = incoming.applications;
-      await callStorage("set", { profiles, settings, answers, applications });
-      return { profiles, settings, answers, applications };
+      const toSet = {};
+      let finalProfiles = current.profiles;
+      if (incoming.profiles !== undefined) {
+        finalProfiles =
+          incoming.profiles.length > 0
+            ? incoming.profiles
+            : [createEmptyProfile("Internship")];
+        toSet.profiles = finalProfiles;
+      }
+
+      let finalSettings = current.settings;
+      if (incoming.settings !== undefined || incoming.profiles !== undefined) {
+        finalSettings = normalizeSettings(
+          incoming.settings !== undefined ? rawPayload.settings : current.settings,
+          finalProfiles
+        );
+        toSet.settings = finalSettings;
+      }
+
+      let finalAnswers = current.answers;
+      if (incoming.answers !== undefined) {
+        finalAnswers = incoming.answers;
+        toSet.answers = finalAnswers;
+      }
+
+      let finalApplications = current.applications;
+      if (incoming.applications !== undefined) {
+        finalApplications = incoming.applications;
+        toSet.applications = finalApplications;
+      }
+
+      if (Object.keys(toSet).length > 0) {
+        await callStorage("set", toSet);
+      }
+
+      return {
+        profiles: finalProfiles,
+        settings: finalSettings,
+        answers: finalAnswers,
+        applications: finalApplications
+      };
     }
 
     // Merge mode
-    const current = await getAllData();
-
     const profileMap = new Map(current.profiles.map((p) => [p.id, p]));
-    for (const prof of incoming.profiles) {
+    for (const prof of incoming.profiles || []) {
       if (profileMap.has(prof.id)) {
         profileMap.set(prof.id, prof);
       } else {
@@ -624,7 +662,7 @@
     const mergedProfiles = Array.from(profileMap.values());
 
     const answerMap = new Map(current.answers.map((a) => [a.id, a]));
-    for (const ans of incoming.answers) {
+    for (const ans of incoming.answers || []) {
       if (answerMap.has(ans.id)) {
         answerMap.set(ans.id, ans);
       } else {
@@ -641,7 +679,7 @@
     const mergedAnswers = Array.from(answerMap.values());
 
     const appMap = new Map(current.applications.map((a) => [a.id, a]));
-    for (const app of incoming.applications) {
+    for (const app of incoming.applications || []) {
       if (appMap.has(app.id)) {
         appMap.set(app.id, app);
       } else {
@@ -660,7 +698,7 @@
     const mergedApplications = Array.from(appMap.values());
 
     const mergedSettings = normalizeSettings(
-      { ...current.settings, ...(incoming.settings || {}) },
+      { ...current.settings, ...(rawPayload.settings || {}) },
       mergedProfiles
     );
 

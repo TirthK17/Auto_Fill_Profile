@@ -1105,7 +1105,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       pendingImportRaw = parsed;
       const norm = check.normalized;
-      importPreviewText.textContent = `Ready to import: ${norm.profiles.length} profile(s), ${norm.answers.length} saved answer(s), ${norm.applications.length} application(s).`;
+      const previewParts = [];
+      if (norm.profiles !== undefined) previewParts.push(`${norm.profiles.length} profile(s)`);
+      if (norm.answers !== undefined) previewParts.push(`${norm.answers.length} saved answer(s)`);
+      if (norm.applications !== undefined) previewParts.push(`${norm.applications.length} application(s)`);
+      if (norm.settings !== undefined) previewParts.push("settings");
+      importPreviewText.textContent = `Ready to import: ${previewParts.join(", ")}.`;
       importPreviewBox.classList.remove("hidden");
     } catch (err) {
       showImportStatus(`Invalid JSON file: ${err?.message || err}`, true);
@@ -1114,6 +1119,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function executeImport(mode) {
     if (!pendingImportRaw) return;
+    if (mode === "replace") {
+      const targetSections = ["profiles", "settings", "answers", "applications"].filter(
+        (key) => pendingImportRaw[key] !== undefined
+      );
+      if (
+        pendingImportRaw.profiles !== undefined &&
+        pendingImportRaw.settings === undefined &&
+        !targetSections.includes("settings")
+      ) {
+        targetSections.push("active profile setting");
+      }
+      const confirmed = window.confirm(
+        `Replace mode will overwrite your existing ${targetSections.join(", ")}. Sections not in this file will remain untouched. Continue?`
+      );
+      if (!confirmed) return;
+    }
     try {
       const result = await storage.importData(pendingImportRaw, mode);
       state = result;
