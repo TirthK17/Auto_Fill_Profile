@@ -1920,7 +1920,10 @@
 
     const rawTitle = String(title || "").trim();
     const cleanTitle = rawTitle
-      .replace(/\s*[-–—|•·]\s*(Greenhouse|Lever|Workday|Ashby|SmartRecruiters|Jobvite|iCIMS|Internshala|LinkedIn|Naukri|Indeed|Jobs|Careers|Apply).*$/i, "")
+      .replace(
+        /\s*[-–—|•·]\s*(?:Greenhouse|Lever|Workday|Ashby|SmartRecruiters|Jobvite|iCIMS|Internshala|LinkedIn|Naukri|Indeed|Jobs|Careers|Apply)\b.*$/i,
+        ""
+      )
       .trim();
 
     // Pattern: "Role at Company"
@@ -1958,31 +1961,71 @@
     if (!company && url) {
       try {
         const parsed = new URL(url);
-        const hostParts = parsed.hostname.replace(/^www\./i, "").split(".");
-        if (hostParts.length >= 2) {
-          const atsHosts = new Set([
-            "greenhouse",
-            "lever",
-            "myworkdayjobs",
-            "ashbyhq",
-            "workable",
-            "smartrecruiters",
-            "bamboohr",
-            "internshala",
-            "naukri",
-            "linkedin"
-          ]);
-          const firstSeg = parsed.pathname.split("/").filter(Boolean)[0] || "";
-          if (atsHosts.has(hostParts[0]) || atsHosts.has(hostParts[1])) {
-            if (firstSeg && firstSeg.length > 1 && !/^(jobs|careers|apply|v\d+)$/i.test(firstSeg)) {
-              company = firstSeg.replace(/[-_]+/g, " ");
+        const hostname = parsed.hostname.toLowerCase();
+        if (hostname && hostname !== "localhost" && !/^\d+(?:\.\d+){3}$/.test(hostname)) {
+          const rawParts = hostname.split(".").filter(Boolean);
+          if (rawParts.length >= 2) {
+            const atsHosts = new Set([
+              "greenhouse",
+              "lever",
+              "myworkdayjobs",
+              "ashbyhq",
+              "workable",
+              "smartrecruiters",
+              "bamboohr",
+              "internshala",
+              "naukri",
+              "linkedin"
+            ]);
+            const genericLabels = new Set([
+              "www",
+              "careers",
+              "career",
+              "jobs",
+              "job",
+              "apply",
+              "boards",
+              "job-boards",
+              "hire",
+              "hiring",
+              "talent",
+              "recruiting",
+              "app",
+              "portal"
+            ]);
+            const firstSeg = parsed.pathname.split("/").filter(Boolean)[0] || "";
+            const atsIndex = rawParts.findIndex((p) => atsHosts.has(p));
+
+            if (atsIndex !== -1) {
+              if (
+                firstSeg &&
+                firstSeg.length > 1 &&
+                !/^(jobs|careers|apply|en-us|v\d+)$/i.test(firstSeg)
+              ) {
+                company = firstSeg.replace(/[-_]+/g, " ");
+              } else if (atsIndex > 0 && !genericLabels.has(rawParts[0])) {
+                company = rawParts[0].replace(/[-_]+/g, " ");
+              }
+            } else {
+              const tldCount =
+                rawParts.length >= 3 &&
+                rawParts[rawParts.length - 1].length === 2 &&
+                /^(co|com|org|net|ac|gov|edu)$/.test(rawParts[rawParts.length - 2])
+                  ? 2
+                  : 1;
+              const nonTld = rawParts.slice(0, rawParts.length - tldCount);
+              while (nonTld.length > 1 && genericLabels.has(nonTld[0])) {
+                nonTld.shift();
+              }
+              const registrable = nonTld[nonTld.length - 1];
+              if (registrable && !genericLabels.has(registrable)) {
+                company = registrable.replace(/[-_]+/g, " ");
+              }
             }
-          } else if (hostParts[0] && hostParts[0] !== "localhost") {
-            company = hostParts[0];
           }
-        }
-        if (company) {
-          company = company.replace(/\b\w/g, (ch) => ch.toUpperCase());
+          if (company) {
+            company = company.replace(/\b\w/g, (ch) => ch.toUpperCase());
+          }
         }
       } catch (_) {
         // Ignore invalid URL

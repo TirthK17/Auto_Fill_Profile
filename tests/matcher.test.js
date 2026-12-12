@@ -160,3 +160,39 @@ describe("Task 2: repeatable section index extraction and fallback", () => {
     assert.equal(matches[1].value, "B.Tech");
   });
 });
+
+describe("Task 5: extractJobContext word boundary and hostname fallback", () => {
+  it("does not strip company names starting with ATS/job prefixes like Leverage Edu or Jobsity", () => {
+    assert.deepEqual(
+      matcher.extractJobContext("Software Engineer - Leverage Edu", "https://apply.example.com/1", ""),
+      { company: "Leverage Edu", role: "Software Engineer" }
+    );
+    assert.deepEqual(
+      matcher.extractJobContext("Data Analyst - Jobsity", "https://apply.example.com/2", ""),
+      { company: "Jobsity", role: "Data Analyst" }
+    );
+    assert.deepEqual(
+      matcher.extractJobContext("Backend Intern at Acme Corp - Greenhouse", "https://boards.greenhouse.io/acmecorp/jobs/1", ""),
+      { company: "Acme Corp", role: "Backend Intern" }
+    );
+  });
+
+  it("skips generic subdomains and extracts registrable domain company on fallback", () => {
+    assert.deepEqual(
+      matcher.extractJobContext("Software Engineer", "https://careers.acme.com/roles/1", ""),
+      { company: "Acme", role: "Software Engineer" }
+    );
+    assert.deepEqual(
+      matcher.extractJobContext("Frontend Intern", "https://jobs.stripe.com/listing/2", ""),
+      { company: "Stripe", role: "Frontend Intern" }
+    );
+    assert.deepEqual(
+      matcher.extractJobContext("Platform Engineer", "https://apply.job-boards.acmecorp.co.uk/apply", ""),
+      { company: "Acmecorp", role: "Platform Engineer" }
+    );
+    assert.deepEqual(
+      matcher.extractJobContext("Product Designer", "https://hire.example-labs.io/openings", ""),
+      { company: "Example Labs", role: "Product Designer" }
+    );
+  });
+});
