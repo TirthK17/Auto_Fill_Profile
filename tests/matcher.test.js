@@ -196,3 +196,16 @@ describe("Task 5: extractJobContext word boundary and hostname fallback", () => 
     );
   });
 });
+
+describe("Dropdown matching", () => {
+  it("rejects partial words and opposite answers", () => {
+    for (const [target, text] of [
+      ["Male", "Female"], ["No", "Not sure"], ["India", "Indiana"],
+      ["US", "Australia"], ["Willing", "Not willing"], ["1", "10"]
+    ]) {
+      assert.equal(matcher.findBestOptionMatch(target, [{ text }]), null, text);
+    }
+    assert.equal(matcher.findBestOptionMatch("India", [{ text: "India (+91)" }]).index, 0);
+    assert.equal(matcher.findBestOptionMatch("Female", [{ text: "Woman" }]).index, 0);
+  });
+});

@@ -199,3 +199,54 @@ describe("Task 8: read-only getAllData, initializeDefaults, and fresh-read app u
     assert.ok(!afterDelete.some((a) => a.id === "app_2"));
   });
 });
+
+describe("Task 9: dead manualTriggerOnly setting removed from normalized settings", () => {
+  it("drops manualTriggerOnly from defaults and normalized settings while tolerating it on import", async () => {
+    const def = storage.createDefaultSettings("p1");
+    assert.equal("manualTriggerOnly" in def, false);
+
+    const norm = storage.normalizeSettings({ manualTriggerOnly: false, theme: "dark" }, [{ id: "p1" }]);
+    assert.equal("manualTriggerOnly" in norm, false);
+    assert.equal(norm.theme, "dark");
+
+    resetDb({ profiles: [storage.createEmptyProfile("Internship")] });
+    const res = await storage.importData({ settings: { manualTriggerOnly: true, theme: "light" } }, "merge");
+    assert.equal("manualTriggerOnly" in res.settings, false);
+    assert.equal(res.settings.theme, "light");
+  });
+});
+
+describe("Storage failure handling", () => {
+  it("does not overwrite existing applications if reading them fails", async () => {
+    resetDb({ applications: [{ id: "original" }] });
+    const area = globalThis.chrome.storage.local;
+    const get = area.get;
+    try {
+      area.get = () => { throw new Error("Storage unavailable"); };
+      await assert.rejects(storage.addApplication({ company: "Example" }), /Storage unavailable/);
+      assert.deepEqual(mockDb.applications, [{ id: "original" }]);
+    } finally {
+      area.get = get;
+    }
+  });
+
+  it("rejects invalid backup records before replace can erase data", () => {
+    for (const payload of [{ settings: null }, { answers: [null] },
+      { profiles: ["invalid"] }, { applications: [123] }]) {
+      assert.equal(storage.validateImportPayload(payload).valid, false);
+    }
+  });
+});
+
+it("preserves the active imported profile when a name match changes its ID", async () => {
+  resetDb({
+    profiles: [{ id: "first", profileName: "First" }, { id: "local", profileName: "Second" }],
+    settings: { activeProfileId: "first" }
+  });
+  const data = await storage.importData({
+    profiles: [{ id: "incoming", profileName: "Second" }],
+    settings: { activeProfileId: "incoming" }
+  }, "merge");
+  assert.equal(data.settings.activeProfileId, "local");
+  assert.equal(data.profiles.length, 2);
+});

@@ -1864,13 +1864,19 @@
         continue;
       }
 
+      // Check for negation before trusting an option's machine-readable value.
+      const optTextNorm = normalizeText(optTextRaw);
+      if (targetSynonyms === SYNONYM_LOOKUP.get("yes") &&
+          /\b(no|not|never|unwilling|unauthorized)\b/.test(optTextNorm) &&
+          !/^yes\b/.test(optTextNorm)) continue;
+      if (targetSynonyms === SYNONYM_LOOKUP.get("no") && /^yes\b/.test(optTextNorm)) continue;
+
       let score = 0;
       if (optTextLower && optTextLower === targetLower) {
         score = 100;
       } else if (optValLower && optValLower === targetLower) {
         score = 96;
       } else {
-        const optTextNorm = normalizeText(optTextRaw);
         const optValNorm = normalizeText(optValRaw);
 
         if (optTextNorm && optTextNorm === targetNorm) {
@@ -1885,7 +1891,8 @@
         } else if (
           optTextNorm &&
           targetNorm &&
-          (optTextNorm.includes(targetNorm) || targetNorm.includes(optTextNorm))
+          (hasPhrase(" " + optTextNorm + " ", targetNorm) ||
+            hasPhrase(" " + targetNorm + " ", optTextNorm))
         ) {
           const lenRatio =
             Math.min(optTextNorm.length, targetNorm.length) /

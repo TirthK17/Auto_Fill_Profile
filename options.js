@@ -127,7 +127,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   const sortBtns = Array.from(document.querySelectorAll(".sort-btn"));
 
   // Settings & Backup DOM refs
-  const setManualOnly = document.getElementById("setManualOnly");
   const setAutoDetect = document.getElementById("setAutoDetect");
   const setHighlight = document.getElementById("setHighlight");
   const setOverwrite = document.getElementById("setOverwrite");
@@ -150,6 +149,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   let editingProfileId = "";
   let profileSaveTimer = null;
   let answerSaveTimer = null;
+  let profileWrite = Promise.resolve(true);
+  let answerWrite = Promise.resolve(true);
+  let settingsWrite = Promise.resolve(true);
   let trackerSort = { key: "date", dir: "desc" };
   let pendingImportRaw = null;
 
@@ -584,6 +586,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     const profile = getEditingProfile();
     if (!profile) return null;
 
+    // Keep a generated full name in sync without changing a custom one.
+    const joinedName = (first, last) => [first.trim(), last.trim()].filter(Boolean).join(" ");
+    const previousName = joinedName(profile.personal.firstName, profile.personal.lastName);
+    if (pFullName.value === previousName && document.activeElement !== pFullName) {
+      pFullName.value = joinedName(pFirstName.value, pLastName.value);
+    }
     profile.profileName = profName.value;
     profile.personal.firstName = pFirstName.value;
     profile.personal.lastName = pLastName.value;
@@ -625,9 +633,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!profile) return;
     const valid = validateInlineFields(profile);
     try {
-      const res = await storage.saveProfiles(state.profiles);
-      state.profiles = res.profiles;
-      state.settings = res.settings;
+      // Keep live objects referenced by the repeatable field handlers.
+      await storage.saveProfiles(state.profiles);
       renderProfilePicker();
       setSaveStatus(
         valid ? "Saved ✓" : "Saved (with warnings)",
@@ -636,7 +643,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     } catch (err) {
       console.warn(LOG_PREFIX, "Profile auto-save failed:", err);
       setSaveStatus("Save failed", "error");
+      return false;
     }
+    return true;
   }
 
   function scheduleProfileSave() {
@@ -648,7 +657,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (profileSaveTimer) clearTimeout(profileSaveTimer);
     profileSaveTimer = setTimeout(() => {
       profileSaveTimer = null;
-      persistProfilesNow();
+      profileWrite = persistProfilesNow();
     }, 350);
   }
 
@@ -785,12 +794,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function persistAnswersNow() {
     try {
-      state.answers = await storage.saveAnswers(state.answers);
+      // Preserve the objects captured by the focused answer inputs.
+      await storage.saveAnswers(state.answers);
       setSaveStatus("Saved ✓", "saved");
     } catch (err) {
       console.warn(LOG_PREFIX, "Answers save failed:", err);
       setSaveStatus("Save failed", "error");
+      return false;
     }
+    return true;
   }
 
   function scheduleAnswersSave() {
@@ -798,7 +810,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (answerSaveTimer) clearTimeout(answerSaveTimer);
     answerSaveTimer = setTimeout(() => {
       answerSaveTimer = null;
-      persistAnswersNow();
+      answerWrite = persistAnswersNow();
     }, 350);
   }
 
@@ -806,13 +818,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (profileSaveTimer) {
       clearTimeout(profileSaveTimer);
       profileSaveTimer = null;
-      persistProfilesNow();
+      profileWrite = persistProfilesNow();
     }
     if (answerSaveTimer) {
       clearTimeout(answerSaveTimer);
       answerSaveTimer = null;
-      persistAnswersNow();
+      answerWrite = persistAnswersNow();
     }
+    return Promise.all([profileWrite, answerWrite, settingsWrite]).then(results => results.every(Boolean));
   }
 
   document.addEventListener("visibilitychange", () => {
@@ -1037,19 +1050,27 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   trackerAddForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    await storage.addApplication({
-      company: tCompany.value,
-      role: tRole.value,
-      status: tStatus.value,
-      date: tDate.value,
-      url: tUrl.value,
-      notes: tNotes.value
-    });
-    state.applications = await storage.getApplications();
-    trackerAddForm.reset();
-    tDate.value = storage.todayLocal();
-    renderTracker();
-    setSaveStatus("Saved ✓", "saved");
+    if (trackerAddForm.dataset.saving) return;
+    trackerAddForm.dataset.saving = "true";
+    try {
+      const added = await storage.addApplication({
+        company: tCompany.value,
+        role: tRole.value,
+        status: tStatus.value,
+        date: tDate.value,
+        url: tUrl.value,
+        notes: tNotes.value
+      });
+      if (!state.applications.some(app => app.id === added.id)) state.applications.unshift(added);
+      trackerAddForm.reset();
+      tDate.value = storage.todayLocal();
+      renderTracker();
+      setSaveStatus("Saved ✓", "saved");
+    } catch (err) {
+      setSaveStatus("Could not log application", "error");
+    } finally {
+      delete trackerAddForm.dataset.saving;
+    }
   });
 
   trackerSearch.addEventListener("input", renderTracker);
@@ -1076,7 +1097,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   // --- Settings & Backup ---
 
   function renderSettings() {
-    setManualOnly.checked = Boolean(state.settings.manualTriggerOnly);
     setAutoDetect.checked = Boolean(state.settings.autoDetectForms);
     setHighlight.checked = Boolean(state.settings.highlightFields);
     setOverwrite.checked = Boolean(state.settings.overwriteExisting);
@@ -1087,30 +1107,44 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function saveSettingsFromUi() {
     setSaveStatus("Saving…", "saving");
-    state.settings = await storage.saveSettings({
-      manualTriggerOnly: setManualOnly.checked,
-      autoDetectForms: setAutoDetect.checked,
-      highlightFields: setHighlight.checked,
-      overwriteExisting: setOverwrite.checked,
-      dateFormat: setDateFormat.value,
-      theme: setTheme.value
-    });
-    applyTheme(state.settings.theme);
-    setSaveStatus("Saved ✓", "saved");
+    try {
+      state.settings = await storage.saveSettings({
+        autoDetectForms: setAutoDetect.checked,
+        highlightFields: setHighlight.checked,
+        overwriteExisting: setOverwrite.checked,
+        dateFormat: setDateFormat.value,
+        theme: setTheme.value
+      });
+      applyTheme(state.settings.theme);
+      setSaveStatus("Saved ✓", "saved");
+    } catch (err) {
+      renderSettings();
+      setSaveStatus("Settings save failed", "error");
+      return false;
+    }
+    return true;
   }
 
-  [setManualOnly, setAutoDetect, setHighlight, setOverwrite, setDateFormat, setTheme].forEach(
-    (el) => el.addEventListener("change", saveSettingsFromUi)
+  [setAutoDetect, setHighlight, setOverwrite, setDateFormat, setTheme].forEach(
+    (el) => el.addEventListener("change", () => {
+      settingsWrite = saveSettingsFromUi();
+      return settingsWrite;
+    })
   );
 
   exportJsonBtn.addEventListener("click", async () => {
-    const payload = await storage.exportAllData();
-    const today = storage.todayLocal();
-    downloadBlob(
-      JSON.stringify(payload, null, 2),
-      `autofill-backup-${today}.json`,
-      "application/json"
-    );
+    try {
+      if (!await flushPendingSaves()) throw new Error("Pending changes could not be saved.");
+      const payload = await storage.exportAllData();
+      const today = storage.todayLocal();
+      downloadBlob(
+        JSON.stringify(payload, null, 2),
+        `autofill-backup-${today}.json`,
+        "application/json"
+      );
+    } catch (err) {
+      showImportStatus("Export failed: " + err.message, true);
+    }
   });
 
   function showImportStatus(msg, isError = false) {
@@ -1129,6 +1163,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     try {
       const text = await file.text();
+      if (file !== importFileInput.files?.[0]) return;
       const parsed = JSON.parse(text);
       const check = storage.validateImportPayload(parsed);
       if (!check.valid) {
@@ -1168,7 +1203,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (!confirmed) return;
     }
     try {
-      const result = await storage.importData(pendingImportRaw, mode);
+      const payload = pendingImportRaw;
+      if (!await flushPendingSaves()) throw new Error("Pending changes could not be saved.");
+      const result = await storage.importData(payload, mode);
       state = result;
       editingProfileId = state.settings.activeProfileId || state.profiles[0]?.id || "";
       renderProfileForm();
@@ -1252,6 +1289,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   } catch (err) {
     console.warn(LOG_PREFIX, "Options initialization error:", err);
-    setSaveStatus("Load failed", "error");
+    for (const panel of tabPanels) panel.inert = true;
+    setSaveStatus("Load failed. Reload to retry.", "error");
   }
 });

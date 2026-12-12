@@ -789,7 +789,8 @@
     } catch (_) {}
     setNativeValue(el, strVal);
     dispatchKeyAndInputEvents(el, strVal);
-    return true;
+    // Native controls can reject an incompatible value, such as an invalid date.
+    return el.value !== "";
   }
 
   function fillSelectElement(el, value) {
@@ -805,8 +806,8 @@
       el.focus?.({ preventScroll: true });
     } catch (_) {}
     el.dispatchEvent(new FocusEvent("focus", { bubbles: false }));
+    // Setting value again would select the first duplicate, not the matched label.
     el.selectedIndex = best.index;
-    setNativeValue(el, best.option.value);
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     el.dispatchEvent(new FocusEvent("blur", { bubbles: false }));
@@ -1683,7 +1684,9 @@
     positionNearElement(btn, targetEl, 128);
 
     btn.addEventListener("mousedown", (e) => e.preventDefault());
-    btn.addEventListener("click", () => openAnswerPickerPopover(targetEl));
+    btn.addEventListener("click", () => {
+      openAnswerPickerPopover(targetEl).catch(() => showShadowToast("Could not load saved answers."));
+    });
     shadow.appendChild(btn);
   }
 

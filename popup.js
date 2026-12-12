@@ -98,7 +98,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     shortcutHint.textContent = "Cmd+Shift+F";
   }
 
+  let bannerTimer;
   function showBanner(text, kind = "info") {
+    clearTimeout(bannerTimer);
     feedbackBanner.textContent = text;
     feedbackBanner.className = `banner ${kind}`;
     feedbackBanner.classList.remove("hidden");
@@ -224,7 +226,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       await globalThis.AutofillStorage.setActiveProfileId(profileSelect.value);
       showBanner("Active profile updated.", "success");
-      setTimeout(hideBanner, 1800);
+      bannerTimer = setTimeout(hideBanner, 1800);
     } catch (err) {
       console.warn(LOG_PREFIX, "Failed to switch profile:", err);
       showBanner("Failed to switch profile.", "error");
@@ -259,14 +261,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   clearBtn.addEventListener("click", async () => {
     if (!activeTab?.id) return;
     try {
-      await callAsync(api.runtime, "sendMessage", {
+      const result = await callAsync(api.runtime, "sendMessage", {
         action: "BG_CLEAR_HIGHLIGHTS",
         tabId: activeTab.id
       });
+      if (!result?.ok) throw new Error("Clear failed");
       showBanner("Highlights cleared.", "info");
-      setTimeout(hideBanner, 1500);
+      bannerTimer = setTimeout(hideBanner, 1500);
     } catch (err) {
       console.warn(LOG_PREFIX, "Clear highlights failed:", err);
+      showBanner("Could not clear all highlights.", "error");
     }
   });
 
@@ -283,6 +287,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   logForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const submit = logForm.querySelector("button[type=submit]");
+    if (submit.disabled) return;
+    submit.disabled = true;
     try {
       await globalThis.AutofillStorage.addApplication({
         company: logCompany.value,
@@ -297,6 +304,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     } catch (err) {
       console.warn(LOG_PREFIX, "Failed to log application:", err);
       showBanner("Could not save application.", "error");
+    } finally {
+      submit.disabled = false;
     }
   });
 

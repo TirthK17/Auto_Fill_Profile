@@ -418,3 +418,65 @@ describe("Task 8: options storage.onChanged sync and fresh-read tracker updates"
     assert.ok(env.db.applications.some((a) => a.id === "app_2"));
   });
 });
+
+describe("Task 9: options UI removes dead manualTriggerOnly toggle", () => {
+  it("does not include setManualOnly in options.html or options.js", () => {
+    const html = fs.readFileSync(path.join(__dirname, "..", "options.html"), "utf8");
+    const js = fs.readFileSync(path.join(__dirname, "..", "options.js"), "utf8");
+    assert.equal(html.includes("setManualOnly"), false);
+    assert.equal(js.includes("setManualOnly"), false);
+    assert.equal(js.includes("manualTriggerOnly"), false);
+  });
+});
+
+describe("Repeated edits across autosaves", () => {
+  for (const [list, read] of [
+    ["educationList", db => db.profiles[0].education[0].college],
+    ["answersList", db => db.answers[0].question]
+  ]) {
+    it("keeps the focused input connected to " + list, async () => {
+      const env = await setupOptionsTestEnv();
+      const input = env.elementsById.get(list).querySelector("input");
+      env.documentMock.activeElement = input;
+      env.elementsById.get("profileForm").contains = node => node === input;
+      for (const value of ["first", "second"]) {
+        input.value = value;
+        await input.dispatchEvent("input");
+        await env.windowMock.dispatchEvent("pagehide");
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(read(env.db), value);
+      }
+    });
+  }
+});
+
+it("flushes pending edits before importing a settings-only backup", async () => {
+  const env = await setupOptionsTestEnv();
+  const input = env.elementsById.get("pFirstName");
+  input.value = "Pending";
+  await input.dispatchEvent("input");
+  const file = env.elementsById.get("importFileInput");
+  file.files = [{ text: async () => JSON.stringify({ settings: { theme: "dark" } }) }];
+  await file.dispatchEvent("change");
+  await env.elementsById.get("importMergeBtn").dispatchEvent("click");
+  assert.equal(env.db.profiles[0].personal.firstName, "Pending");
+  assert.equal(env.db.settings.theme, "dark");
+});
+
+it("updates generated full names while preserving custom full names", async () => {
+  const env = await setupOptionsTestEnv({
+    profiles: [{ id: "p", personal: { firstName: "First", lastName: "Last" } }]
+  });
+  const first = env.elementsById.get("pFirstName");
+  const full = env.elementsById.get("pFullName");
+  first.value = "New";
+  await first.dispatchEvent("input");
+  assert.equal(full.value, "New Last");
+  full.value = "Custom Name";
+  await full.dispatchEvent("input");
+  first.value = "Updated";
+  await first.dispatchEvent("input");
+  await env.windowMock.dispatchEvent("pagehide");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.db.profiles[0].personal.fullName, "Custom Name");
+});

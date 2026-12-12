@@ -156,7 +156,6 @@
     return {
       activeProfileId: asString(activeProfileId),
       autoDetectForms: true,
-      manualTriggerOnly: true,
       highlightFields: true,
       overwriteExisting: false,
       dateFormat: "YYYY-MM-DD",
@@ -297,8 +296,6 @@
     return {
       activeProfileId: activeExists ? candidateId : firstId,
       autoDetectForms: src.autoDetectForms !== undefined ? Boolean(src.autoDetectForms) : true,
-      manualTriggerOnly:
-        src.manualTriggerOnly !== undefined ? Boolean(src.manualTriggerOnly) : true,
       highlightFields:
         src.highlightFields !== undefined ? Boolean(src.highlightFields) : true,
       overwriteExisting:
@@ -377,30 +374,10 @@
   }
 
   async function getAllData() {
-    try {
-      const stored = await callStorage("get", [
-        "profiles",
-        "settings",
-        "answers",
-        "applications"
-      ]);
-      const hydrated = hydrateAllDataFromStored(stored);
-      return {
-        profiles: hydrated.profiles,
-        settings: hydrated.settings,
-        answers: hydrated.answers,
-        applications: hydrated.applications
-      };
-    } catch (err) {
-      console.warn(LOG_PREFIX, "Failed to read storage:", err);
-      const fallbackProfile = createEmptyProfile("Internship");
-      return {
-        profiles: [fallbackProfile],
-        settings: createDefaultSettings(fallbackProfile.id),
-        answers: [],
-        applications: []
-      };
-    }
+    // A failed read must abort read-modify-write operations, never seed an empty database.
+    const stored = await callStorage("get", ["profiles", "settings", "answers", "applications"]);
+    const { profiles, settings, answers, applications } = hydrateAllDataFromStored(stored);
+    return { profiles, settings, answers, applications };
   }
 
   async function initializeDefaults() {
@@ -452,7 +429,10 @@
         : [createEmptyProfile("Internship")];
     const current = await getAllData();
     const settings = normalizeSettings(current.settings, list);
-    await callStorage("set", { profiles: list, settings });
+    // Ordinary edits must not write back a stale copy of concurrent settings changes.
+    const update = { profiles: list };
+    if (settings.activeProfileId !== current.settings.activeProfileId) update.settings = settings;
+    await callStorage("set", update);
     return { profiles: list, settings };
   }
 
@@ -603,16 +583,16 @@
       };
     }
 
-    if (raw.profiles !== undefined && !Array.isArray(raw.profiles)) {
-      errors.push("'profiles' must be an array.");
+    const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+    for (const key of ["profiles", "answers", "applications"]) {
+      if (raw[key] === undefined) continue;
+      if (!Array.isArray(raw[key])) {
+        errors.push(`'${key}' must be an array.`);
+      } else if (!raw[key].every(isRecord)) {
+        errors.push(`Every entry in ${key} must be an object.`);
+      }
     }
-    if (raw.answers !== undefined && !Array.isArray(raw.answers)) {
-      errors.push("'answers' must be an array.");
-    }
-    if (raw.applications !== undefined && !Array.isArray(raw.applications)) {
-      errors.push("'applications' must be an array.");
-    }
-    if (raw.settings !== undefined && (typeof raw.settings !== "object" || Array.isArray(raw.settings))) {
+    if (raw.settings !== undefined && !isRecord(raw.settings)) {
       errors.push("'settings' must be an object.");
     }
 
@@ -709,6 +689,7 @@
     }
 
     // Merge mode
+    const mergedPreferences = { ...current.settings, ...rawPayload.settings };
     const profileMap = new Map(current.profiles.map((p) => [p.id, p]));
     for (const prof of incoming.profiles || []) {
       if (profileMap.has(prof.id)) {
@@ -719,6 +700,7 @@
             existing.profileName.toLowerCase() === prof.profileName.toLowerCase()
         );
         if (sameName) {
+          if (mergedPreferences.activeProfileId === prof.id) mergedPreferences.activeProfileId = sameName.id;
           profileMap.set(sameName.id, { ...prof, id: sameName.id });
         } else {
           profileMap.set(prof.id, prof);
@@ -764,7 +746,7 @@
     const mergedApplications = Array.from(appMap.values());
 
     const mergedSettings = normalizeSettings(
-      { ...current.settings, ...(rawPayload.settings || {}) },
+      mergedPreferences,
       mergedProfiles
     );
 

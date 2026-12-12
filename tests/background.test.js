@@ -218,3 +218,12 @@ describe("Task 4: background fillAllFrames summary aggregation", () => {
     assert.equal(summary.framesFilled, 2);
   });
 });
+
+it("reports a failed frame when clearing highlights", async () => {
+  const bg = loadBackgroundWithMock({
+    executeScriptImpl: (_, cb) => cb([{ frameId: 0, result: true }, { frameId: 1, result: true }]),
+    sendMessageImpl: (_, msg, opts, cb) => cb({ ok: opts.frameId === 0 })
+  });
+  const response = await bg.dispatchRuntimeMessage({ action: "BG_CLEAR_HIGHLIGHTS", tabId: 1 });
+  assert.equal(response.ok, false);
+});

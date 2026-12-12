@@ -393,16 +393,11 @@
     }
     try {
       const frameIds = await ensureContentScripts(tab.id);
-      if (frameIds.length > 0) {
-        await Promise.allSettled(
-          frameIds.map((fid) =>
-            sendToFrame(tab.id, fid, { action: "CS_CLEAR_HIGHLIGHTS" })
-          )
-        );
-      } else {
-        await sendToFrame(tab.id, null, { action: "CS_CLEAR_HIGHLIGHTS" });
-      }
-      return { ok: true };
+      const targets = frameIds.length ? frameIds : [null];
+      const results = await Promise.allSettled(
+        targets.map(fid => sendToFrame(tab.id, fid, { action: "CS_CLEAR_HIGHLIGHTS" }))
+      );
+      return { ok: results.every(result => result.status === "fulfilled" && result.value?.ok === true) };
     } catch (err) {
       console.warn(LOG_PREFIX, "Clear highlights error:", err?.message || err);
       return { ok: false, error: err?.message || String(err) };
