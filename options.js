@@ -619,29 +619,35 @@ document.addEventListener("DOMContentLoaded", async () => {
     return profile;
   }
 
+  async function persistProfilesNow() {
+    const profile = syncScalarInputsToProfile();
+    if (!profile) return;
+    const valid = validateInlineFields(profile);
+    try {
+      const res = await storage.saveProfiles(state.profiles);
+      state.profiles = res.profiles;
+      state.settings = res.settings;
+      renderProfilePicker();
+      setSaveStatus(
+        valid ? "Saved ✓" : "Saved (with warnings)",
+        valid ? "saved" : "saving"
+      );
+    } catch (err) {
+      console.warn(LOG_PREFIX, "Profile auto-save failed:", err);
+      setSaveStatus("Save failed", "error");
+    }
+  }
+
   function scheduleProfileSave() {
     const profile = syncScalarInputsToProfile();
     if (!profile) return;
 
-    const valid = validateInlineFields(profile);
-    if (!valid) {
-      setSaveStatus("Fix validation errors", "error");
-      return;
-    }
-
+    validateInlineFields(profile);
     setSaveStatus("Saving…", "saving");
     if (profileSaveTimer) clearTimeout(profileSaveTimer);
-    profileSaveTimer = setTimeout(async () => {
-      try {
-        const res = await storage.saveProfiles(state.profiles);
-        state.profiles = res.profiles;
-        state.settings = res.settings;
-        renderProfilePicker();
-        setSaveStatus("Saved ✓", "saved");
-      } catch (err) {
-        console.warn(LOG_PREFIX, "Profile auto-save failed:", err);
-        setSaveStatus("Save failed", "error");
-      }
+    profileSaveTimer = setTimeout(() => {
+      profileSaveTimer = null;
+      persistProfilesNow();
     }, 350);
   }
 
@@ -776,19 +782,44 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // --- Saved Answers ---
 
+  async function persistAnswersNow() {
+    try {
+      state.answers = await storage.saveAnswers(state.answers);
+      setSaveStatus("Saved ✓", "saved");
+    } catch (err) {
+      console.warn(LOG_PREFIX, "Answers save failed:", err);
+      setSaveStatus("Save failed", "error");
+    }
+  }
+
   function scheduleAnswersSave() {
     setSaveStatus("Saving…", "saving");
     if (answerSaveTimer) clearTimeout(answerSaveTimer);
-    answerSaveTimer = setTimeout(async () => {
-      try {
-        state.answers = await storage.saveAnswers(state.answers);
-        setSaveStatus("Saved ✓", "saved");
-      } catch (err) {
-        console.warn(LOG_PREFIX, "Answers save failed:", err);
-        setSaveStatus("Save failed", "error");
-      }
+    answerSaveTimer = setTimeout(() => {
+      answerSaveTimer = null;
+      persistAnswersNow();
     }, 350);
   }
+
+  function flushPendingSaves() {
+    if (profileSaveTimer) {
+      clearTimeout(profileSaveTimer);
+      profileSaveTimer = null;
+      persistProfilesNow();
+    }
+    if (answerSaveTimer) {
+      clearTimeout(answerSaveTimer);
+      answerSaveTimer = null;
+      persistAnswersNow();
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushPendingSaves();
+    }
+  });
+  window.addEventListener("pagehide", flushPendingSaves);
 
   function renderAnswers() {
     while (answersList.firstChild) answersList.removeChild(answersList.firstChild);
