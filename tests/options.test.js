@@ -130,6 +130,10 @@ async function setupOptionsTestEnv(seed = {}, options = {}) {
     const id = m[1];
     elementsById.set(id, createMockElement("div", id));
   }
+  elementsById.get("trackerStatusFilter").value = "ALL";
+  elementsById.get("tStatus").value = "Applied";
+  elementsById.get("setDateFormat").value = "YYYY-MM-DD";
+  elementsById.get("setTheme").value = "system";
 
   const documentElement = createMockElement("html");
   const documentMock = {
@@ -335,5 +339,82 @@ describe("Task 7: options auto-save with advisory validation and lifecycle flush
     await env.windowMock.dispatchEvent("pagehide");
     await new Promise((r) => setTimeout(r, 10));
     assert.equal(env.db.profiles[0].personal.firstName, "FlushedOnPagehide");
+  });
+});
+
+describe("Task 8: options storage.onChanged sync and fresh-read tracker updates", () => {
+  it("refreshes applications, answers, settings on external storage.onChanged and avoids clobbering active profile edits", async () => {
+    const env = await setupOptionsTestEnv({
+      profiles: [{ id: "prof_1", profileName: "Internship", personal: { firstName: "Aarav" } }],
+      settings: { activeProfileId: "prof_1", theme: "light" },
+      answers: [{ id: "a1", question: "Q1", answer: "A1" }],
+      applications: [{ id: "app_1", company: "Alpha", role: "SWE", status: "Applied", date: "2026-12-01" }]
+    });
+
+    // External change adds app_2 and switches theme to dark
+    await env.triggerStorageChange({
+      applications: {
+        newValue: [
+          { id: "app_2", company: "Beta", role: "Intern", status: "Interview", date: "2026-12-12" },
+          { id: "app_1", company: "Alpha", role: "SWE", status: "Applied", date: "2026-12-01" }
+        ]
+      },
+      settings: {
+        newValue: { activeProfileId: "prof_1", theme: "dark" }
+      }
+    });
+
+    assert.equal(env.documentMock.documentElement.dataset.theme, "dark");
+    const rows = env.elementsById.get("trackerTableBody").children;
+    assert.equal(rows.length, 2);
+
+    // Simulate user editing profile form: external profile change must NOT overwrite active input
+    const pFirstName = env.elementsById.get("pFirstName");
+    const profileForm = env.elementsById.get("profileForm");
+    profileForm.contains = (node) => node === pFirstName;
+    env.documentMock.activeElement = pFirstName;
+    pFirstName.value = "UserTyping";
+
+    await env.triggerStorageChange({
+      profiles: {
+        newValue: [{ id: "prof_1", profileName: "Internship", personal: { firstName: "ExternalOverwrite" } }]
+      }
+    });
+
+    assert.equal(pFirstName.value, "UserTyping");
+  });
+
+  it("tracker status update and delete preserve concurrently added applications in storage", async () => {
+    const env = await setupOptionsTestEnv({
+      profiles: [{ id: "prof_1", profileName: "Internship" }],
+      settings: { activeProfileId: "prof_1" },
+      answers: [],
+      applications: [
+        { id: "app_1", company: "Alpha", role: "SWE", status: "Applied", date: "2026-12-01" }
+      ]
+    });
+
+    // Simulate popup writing app_2 directly to storage without Options knowing
+    env.db.applications.unshift({
+      id: "app_2",
+      company: "PopupAdded",
+      role: "Intern",
+      status: "Applied",
+      date: "2026-12-12",
+      url: "",
+      notes: ""
+    });
+
+    // Change app_1 status in Options table
+    const tbody = env.elementsById.get("trackerTableBody");
+    const firstRow = tbody.children[0];
+    const statusSelect = firstRow.children[3].children[0];
+    statusSelect.value = "Offer";
+    await statusSelect.dispatchEvent("change");
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(env.db.applications.length, 2);
+    assert.equal(env.db.applications.find((a) => a.id === "app_1").status, "Offer");
+    assert.ok(env.db.applications.some((a) => a.id === "app_2"));
   });
 });

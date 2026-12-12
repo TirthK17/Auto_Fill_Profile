@@ -123,3 +123,79 @@ describe("Task 6: todayLocal uses local calendar date instead of UTC", () => {
     assert.equal(app.date, storage.todayLocal());
   });
 });
+
+describe("Task 8: read-only getAllData, initializeDefaults, and fresh-read app updates", () => {
+  beforeEach(() => {
+    resetDb();
+  });
+
+  it("getAllData returns in-memory defaults without writing to storage.local", async () => {
+    let setInvoked = false;
+    const origSet = globalThis.chrome.storage.local.set;
+    globalThis.chrome.storage.local.set = (items, cb) => {
+      setInvoked = true;
+      origSet(items, cb);
+    };
+
+    try {
+      const data = await storage.getAllData();
+      assert.equal(setInvoked, false);
+      assert.equal(data.profiles.length, 1);
+      assert.equal(data.answers.length, 3);
+      assert.deepEqual(mockDb, {});
+    } finally {
+      globalThis.chrome.storage.local.set = origSet;
+    }
+  });
+
+  it("initializeDefaults writes defaults when uninitialized and preserves existing keys", async () => {
+    const customProfile = storage.createEmptyProfile("Custom");
+    resetDb({ profiles: [customProfile] });
+
+    const data = await storage.initializeDefaults();
+    assert.equal(data.profiles[0].profileName, "Custom");
+    assert.ok(Array.isArray(mockDb.answers));
+    assert.ok(Array.isArray(mockDb.applications));
+    assert.equal(mockDb.settings.activeProfileId, customProfile.id);
+  });
+
+  it("updateApplicationById and deleteApplicationById preserve concurrent popup additions", async () => {
+    const app1 = storage.normalizeApplication({
+      id: "app_1",
+      company: "Alpha",
+      role: "Intern",
+      status: "Applied"
+    });
+    const app2 = storage.normalizeApplication({
+      id: "app_2",
+      company: "Beta",
+      role: "SWE",
+      status: "Applied"
+    });
+    resetDb({
+      profiles: [storage.createEmptyProfile("Internship")],
+      settings: {},
+      answers: [],
+      applications: [app1, app2]
+    });
+
+    // Simulate popup adding app_3 directly in storage while Options has stale state
+    const app3 = storage.normalizeApplication({
+      id: "app_3",
+      company: "Gamma",
+      role: "ML Intern",
+      status: "Applied"
+    });
+    mockDb.applications.unshift(app3);
+
+    const afterUpdate = await storage.updateApplicationById("app_1", { status: "Interview" });
+    assert.equal(afterUpdate.length, 3);
+    assert.equal(afterUpdate.find((a) => a.id === "app_1").status, "Interview");
+    assert.ok(afterUpdate.some((a) => a.id === "app_3"));
+
+    const afterDelete = await storage.deleteApplicationById("app_2");
+    assert.equal(afterDelete.length, 2);
+    assert.ok(afterDelete.some((a) => a.id === "app_3"));
+    assert.ok(!afterDelete.some((a) => a.id === "app_2"));
+  });
+});

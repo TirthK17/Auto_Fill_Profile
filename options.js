@@ -44,6 +44,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 
   // Profile DOM refs
+  const profileForm = document.getElementById("profileForm");
   const profilePicker = document.getElementById("profilePicker");
   const newProfileBtn = document.getElementById("newProfileBtn");
   const dupProfileBtn = document.getElementById("dupProfileBtn");
@@ -992,8 +993,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusSel.appendChild(opt);
       }
       statusSel.addEventListener("change", async () => {
-        app.status = statusSel.value;
-        state.applications = await storage.saveApplications(state.applications);
+        state.applications = await storage.updateApplicationById(app.id, {
+          status: statusSel.value
+        });
         renderTracker();
         setSaveStatus("Saved ✓", "saved");
       });
@@ -1020,8 +1022,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       delBtn.className = "btn btn-danger-outline btn-sm";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
-        state.applications = state.applications.filter((x) => x.id !== app.id);
-        state.applications = await storage.saveApplications(state.applications);
+        state.applications = await storage.deleteApplicationById(app.id);
         renderTracker();
         setSaveStatus("Saved ✓", "saved");
       });
@@ -1036,7 +1037,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   trackerAddForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const added = await storage.addApplication({
+    await storage.addApplication({
       company: tCompany.value,
       role: tRole.value,
       status: tStatus.value,
@@ -1044,7 +1045,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       url: tUrl.value,
       notes: tNotes.value
     });
-    state.applications.unshift(added);
+    state.applications = await storage.getApplications();
     trackerAddForm.reset();
     tDate.value = storage.todayLocal();
     renderTracker();
@@ -1186,9 +1187,59 @@ document.addEventListener("DOMContentLoaded", async () => {
   importMergeBtn.addEventListener("click", () => executeImport("merge"));
   importReplaceBtn.addEventListener("click", () => executeImport("replace"));
 
+  const storageEvents = api?.storage?.onChanged;
+  if (storageEvents && typeof storageEvents.addListener === "function") {
+    storageEvents.addListener((changes, areaName) => {
+      if (areaName && areaName !== "local") return;
+      let refreshPickerOnly = false;
+
+      if (changes.applications && Array.isArray(changes.applications.newValue)) {
+        state.applications = changes.applications.newValue.map(storage.normalizeApplication);
+        renderTracker();
+      }
+
+      if (changes.answers && Array.isArray(changes.answers.newValue)) {
+        const activeInAnswers =
+          document.activeElement && answersList.contains(document.activeElement);
+        if (!answerSaveTimer && !activeInAnswers) {
+          state.answers = changes.answers.newValue
+            .map(storage.normalizeAnswer)
+            .filter((a) => a.question || a.answer);
+          renderAnswers();
+        }
+      }
+
+      if (changes.profiles && Array.isArray(changes.profiles.newValue)) {
+        const nextProfiles = changes.profiles.newValue.map(storage.normalizeProfile);
+        const activeInProfile =
+          document.activeElement && profileForm.contains(document.activeElement);
+        if (!profileSaveTimer && !activeInProfile) {
+          state.profiles = nextProfiles;
+          if (!state.profiles.some((p) => p.id === editingProfileId)) {
+            editingProfileId = state.profiles[0]?.id || "";
+          }
+          renderProfileForm();
+        } else {
+          refreshPickerOnly = true;
+        }
+      }
+
+      if (changes.settings && changes.settings.newValue) {
+        state.settings = storage.normalizeSettings(changes.settings.newValue, state.profiles);
+        renderSettings();
+        setActiveProfileChk.checked = editingProfileId === state.settings.activeProfileId;
+        refreshPickerOnly = true;
+      }
+
+      if (refreshPickerOnly) {
+        renderProfilePicker();
+      }
+    });
+  }
+
   // Initial load
   try {
-    state = await storage.getAllData();
+    state = await storage.initializeDefaults();
     editingProfileId = state.settings.activeProfileId || state.profiles[0]?.id || "";
     renderSettings();
     renderProfileForm();

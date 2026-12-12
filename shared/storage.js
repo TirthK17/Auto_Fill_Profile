@@ -342,6 +342,40 @@
     };
   }
 
+  function hydrateAllDataFromStored(stored) {
+    let needsInit = false;
+    let profiles;
+    if (Array.isArray(stored?.profiles) && stored.profiles.length > 0) {
+      profiles = stored.profiles.map(normalizeProfile);
+    } else {
+      profiles = [createEmptyProfile("Internship")];
+      needsInit = true;
+    }
+
+    const settings = normalizeSettings(stored?.settings, profiles);
+    if (!stored?.settings || stored.settings.activeProfileId !== settings.activeProfileId) {
+      needsInit = true;
+    }
+
+    let answers;
+    if (Array.isArray(stored?.answers)) {
+      answers = stored.answers.map(normalizeAnswer).filter((a) => a.question || a.answer);
+    } else {
+      answers = createDefaultAnswers();
+      needsInit = true;
+    }
+
+    let applications;
+    if (Array.isArray(stored?.applications)) {
+      applications = stored.applications.map(normalizeApplication);
+    } else {
+      applications = [];
+      needsInit = true;
+    }
+
+    return { profiles, settings, answers, applications, needsInit };
+  }
+
   async function getAllData() {
     try {
       const stored = await callStorage("get", [
@@ -350,42 +384,13 @@
         "answers",
         "applications"
       ]);
-
-      let needsInit = false;
-      let profiles;
-      if (Array.isArray(stored?.profiles) && stored.profiles.length > 0) {
-        profiles = stored.profiles.map(normalizeProfile);
-      } else {
-        profiles = [createEmptyProfile("Internship")];
-        needsInit = true;
-      }
-
-      const settings = normalizeSettings(stored?.settings, profiles);
-      if (!stored?.settings || stored.settings.activeProfileId !== settings.activeProfileId) {
-        needsInit = true;
-      }
-
-      let answers;
-      if (Array.isArray(stored?.answers)) {
-        answers = stored.answers.map(normalizeAnswer).filter((a) => a.question || a.answer);
-      } else {
-        answers = createDefaultAnswers();
-        needsInit = true;
-      }
-
-      let applications;
-      if (Array.isArray(stored?.applications)) {
-        applications = stored.applications.map(normalizeApplication);
-      } else {
-        applications = [];
-        needsInit = true;
-      }
-
-      if (needsInit) {
-        await callStorage("set", { profiles, settings, answers, applications });
-      }
-
-      return { profiles, settings, answers, applications };
+      const hydrated = hydrateAllDataFromStored(stored);
+      return {
+        profiles: hydrated.profiles,
+        settings: hydrated.settings,
+        answers: hydrated.answers,
+        applications: hydrated.applications
+      };
     } catch (err) {
       console.warn(LOG_PREFIX, "Failed to read storage:", err);
       const fallbackProfile = createEmptyProfile("Internship");
@@ -395,6 +400,43 @@
         answers: [],
         applications: []
       };
+    }
+  }
+
+  async function initializeDefaults() {
+    try {
+      const stored = await callStorage("get", [
+        "profiles",
+        "settings",
+        "answers",
+        "applications"
+      ]);
+      const hydrated = hydrateAllDataFromStored(stored);
+      const toSet = {};
+      if (!Array.isArray(stored?.profiles) || stored.profiles.length === 0) {
+        toSet.profiles = hydrated.profiles;
+      }
+      if (!stored?.settings || stored.settings.activeProfileId !== hydrated.settings.activeProfileId) {
+        toSet.settings = hydrated.settings;
+      }
+      if (!Array.isArray(stored?.answers)) {
+        toSet.answers = hydrated.answers;
+      }
+      if (!Array.isArray(stored?.applications)) {
+        toSet.applications = hydrated.applications;
+      }
+      if (Object.keys(toSet).length > 0) {
+        await callStorage("set", toSet);
+      }
+      return {
+        profiles: hydrated.profiles,
+        settings: hydrated.settings,
+        answers: hydrated.answers,
+        applications: hydrated.applications
+      };
+    } catch (err) {
+      console.warn(LOG_PREFIX, "Failed to initialize defaults:", err);
+      return getAllData();
     }
   }
 
@@ -471,6 +513,22 @@
     const updated = [item, ...existing];
     await saveApplications(updated);
     return item;
+  }
+
+  async function updateApplicationById(id, patch) {
+    const existing = await getApplications();
+    const updated = existing.map((app) =>
+      app.id === id ? normalizeApplication({ ...app, ...(patch || {}), id }) : app
+    );
+    await saveApplications(updated);
+    return updated;
+  }
+
+  async function deleteApplicationById(id) {
+    const existing = await getApplications();
+    const updated = existing.filter((app) => app.id !== id);
+    await saveApplications(updated);
+    return updated;
   }
 
   function isValidEmail(email) {
@@ -781,6 +839,7 @@
     normalizeAnswer,
     normalizeApplication,
     getAllData,
+    initializeDefaults,
     getProfiles,
     saveProfiles,
     getSettings,
@@ -792,6 +851,8 @@
     getApplications,
     saveApplications,
     addApplication,
+    updateApplicationById,
+    deleteApplicationById,
     isValidEmail,
     isValidPhone,
     isValidHttpUrl,
