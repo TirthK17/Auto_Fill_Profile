@@ -1036,6 +1036,37 @@
     singapore: "+65"
   };
 
+  const ITU_CALLING_CODES = new Set([
+    "1", "7",
+    "20", "27",
+    "30", "31", "32", "33", "34", "36", "39",
+    "40", "41", "43", "44", "45", "46", "47", "48", "49",
+    "51", "52", "53", "54", "55", "56", "57", "58",
+    "60", "61", "62", "63", "64", "65", "66",
+    "81", "82", "84", "86",
+    "90", "91", "92", "93", "94", "95", "98",
+    "211", "212", "213", "216", "218",
+    "220", "221", "222", "223", "224", "225", "226", "227", "228", "229",
+    "230", "231", "232", "233", "234", "235", "236", "237", "238", "239",
+    "240", "241", "242", "243", "244", "245", "246", "248", "249",
+    "250", "251", "252", "253", "254", "255", "256", "257", "258",
+    "260", "261", "262", "263", "264", "265", "266", "267", "268", "269",
+    "290", "291", "297", "298", "299",
+    "350", "351", "352", "353", "354", "355", "356", "357", "358", "359",
+    "370", "371", "372", "373", "374", "375", "376", "377", "378",
+    "380", "381", "382", "383", "385", "386", "387", "389",
+    "420", "421", "423",
+    "500", "501", "502", "503", "504", "505", "506", "507", "508", "509",
+    "590", "591", "592", "593", "594", "595", "596", "597", "598", "599",
+    "670", "672", "673", "674", "675", "676", "677", "678", "679",
+    "680", "681", "682", "683", "685", "686", "687", "688", "689",
+    "690", "691", "692",
+    "850", "852", "853", "855", "856", "880", "886",
+    "960", "961", "962", "963", "964", "965", "966", "967", "968",
+    "970", "971", "972", "973", "974", "975", "976", "977",
+    "992", "993", "994", "995", "996", "998"
+  ]);
+
   function detectSectionCategory(sectionText) {
     const norm = ` ${normalizeText(sectionText)} `;
     if (
@@ -1445,16 +1476,60 @@
   }
 
   function splitPhone(rawPhone, countryName) {
-    const raw = String(rawPhone || "").trim();
+    let raw = String(rawPhone || "").trim();
     if (!raw) return { countryCode: "", national: "" };
-    const codeMatch = raw.match(/^(\+\d{1,3})[\s\-().]*(.+)$/);
-    if (codeMatch) {
-      const digits = codeMatch[2].replace(/\D/g, "");
-      return { countryCode: codeMatch[1], national: digits || codeMatch[2].trim() };
-    }
+
     const countryNorm = normalizeText(countryName);
     const inferredCode = COUNTRY_DIAL_CODES[countryNorm] || "";
-    const digitsOnly = raw.replace(/\D/g, "");
+    const inferredDigits = inferredCode.replace(/^\+/, "");
+
+    // Normalize leading international "00" prefix into "+"
+    const iddMatch = raw.match(/^00[\s\-().]*(\d[\d\s\-().]*)$/);
+    if (iddMatch) {
+      raw = `+${iddMatch[1]}`;
+    }
+
+    if (raw.startsWith("+")) {
+      const allDigits = raw.slice(1).replace(/\D/g, "");
+      if (!allDigits) return { countryCode: "", national: "" };
+
+      let codeDigits = "";
+      const candidateMatches = [];
+      for (let len = 3; len >= 1; len -= 1) {
+        if (allDigits.length > len + 4) {
+          const prefix = allDigits.slice(0, len);
+          if (ITU_CALLING_CODES.has(prefix)) {
+            candidateMatches.push(prefix);
+          }
+        }
+      }
+
+      if (inferredDigits && candidateMatches.includes(inferredDigits)) {
+        codeDigits = inferredDigits;
+      } else if (candidateMatches.length > 0) {
+        codeDigits = candidateMatches[0];
+      } else {
+        const sepMatch = raw.match(/^\+(\d{1,3})[\s\-().]+(.+)$/);
+        if (sepMatch) {
+          codeDigits = sepMatch[1];
+        }
+      }
+
+      if (codeDigits) {
+        let national = allDigits.slice(codeDigits.length);
+        if (national.startsWith("0") && national.length > 7) {
+          national = national.slice(1);
+        }
+        return { countryCode: `+${codeDigits}`, national };
+      }
+
+      return { countryCode: inferredCode, national: allDigits };
+    }
+
+    let digitsOnly = raw.replace(/\D/g, "");
+    if (digitsOnly.startsWith("0") && digitsOnly.length >= 10) {
+      digitsOnly = digitsOnly.slice(1);
+    }
     return { countryCode: inferredCode, national: digitsOnly || raw };
   }
 
