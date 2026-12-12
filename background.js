@@ -6,6 +6,7 @@
     typeof globalThis.browser !== "undefined" && api === globalThis.browser;
 
   const LOG_PREFIX = "[Autofill]";
+  const fallbackCollectors = new Map();
 
   const FIELD_MENU_ITEMS = [
     { id: "autofill-field-email", title: "Email", key: "email" },
@@ -238,6 +239,62 @@
     }
   }
 
+  function createFallbackCollector(requestId) {
+    let settled = false;
+    let idleTimer = null;
+    let hardCapTimer = null;
+    const startedFrames = new Set();
+    const finishedFrames = new Set();
+    const resultsMap = new Map();
+    let resolveFn;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (idleTimer) clearTimeout(idleTimer);
+      if (hardCapTimer) clearTimeout(hardCapTimer);
+      fallbackCollectors.delete(requestId);
+      resolveFn(Array.from(resultsMap.values()));
+    };
+
+    const scheduleIdleCheck = () => {
+      if (settled) return;
+      if (idleTimer) clearTimeout(idleTimer);
+      if (resultsMap.size === 0) return;
+      if (startedFrames.size > 0 && finishedFrames.size < startedFrames.size) {
+        return;
+      }
+      idleTimer = setTimeout(finish, 1500);
+    };
+
+    const promise = new Promise((resolve) => {
+      resolveFn = resolve;
+      hardCapTimer = setTimeout(finish, 6000);
+    });
+
+    const collector = {
+      promise,
+      finishNow: finish,
+      hasResults: () => resultsMap.size > 0 || startedFrames.size > 0,
+      addStarted(frameKey) {
+        if (settled || !frameKey) return;
+        startedFrames.add(frameKey);
+      },
+      addResult(res, senderFrameId) {
+        if (settled || !res || !res.ok) return;
+        const key =
+          res.frameInstanceId ||
+          (typeof senderFrameId === "number" ? `fid_${senderFrameId}` : `anon_${resultsMap.size}`);
+        resultsMap.set(key, res);
+        finishedFrames.add(key);
+        scheduleIdleCheck();
+      }
+    };
+
+    fallbackCollectors.set(requestId, collector);
+    return collector;
+  }
+
   async function fillAllFrames(tabId) {
     const tab = await getTabById(tabId);
     if (!tab || typeof tab.id !== "number") {
@@ -271,17 +328,28 @@
         }
       }
     } else {
+      const collector = createFallbackCollector(requestId);
+      let broadcastErr = null;
       try {
-        const res = await sendToFrame(tab.id, null, { action: "CS_FILL_FORM", requestId });
-        if (res && res.ok) frameResponses.push(res);
+        const firstRes = await sendToFrame(tab.id, null, { action: "CS_FILL_FORM", requestId });
+        if (firstRes && firstRes.ok) {
+          collector.addResult(firstRes, null);
+        }
       } catch (err) {
+        broadcastErr = err;
+      }
+
+      if (broadcastErr && !collector.hasResults()) {
+        collector.finishNow();
         return {
           ok: false,
           error:
-            err?.message ||
+            broadcastErr?.message ||
             "Could not connect to page. Reload the tab or enable file URL access if local."
         };
       }
+
+      frameResponses = await collector.promise;
     }
 
     const summary = {
@@ -482,6 +550,25 @@
 
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || typeof message !== "object") return false;
+
+    if (message.action === "BG_FRAME_STARTED") {
+      const collector = fallbackCollectors.get(message.requestId);
+      if (collector) {
+        const frameKey =
+          message.frameInstanceId ||
+          (typeof sender?.frameId === "number" ? `fid_${sender.frameId}` : null);
+        collector.addStarted(frameKey);
+      }
+      return false;
+    }
+
+    if (message.action === "BG_FRAME_RESULT") {
+      const collector = fallbackCollectors.get(message.requestId);
+      if (collector) {
+        collector.addResult(message, sender?.frameId);
+      }
+      return false;
+    }
 
     if (message.action === "BG_FILL_TAB") {
       fillAllFrames(message.tabId)

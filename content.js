@@ -38,6 +38,10 @@
   let uiShadow = null;
   let activeTextareaTarget = null;
   let autoDetectDismissed = false;
+  let toastTimerId = null;
+  const FRAME_INSTANCE_ID = `frame_${Date.now().toString(36)}_${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -1233,8 +1237,16 @@
         }
       );
     }
-    if (requestId) lastHandledRequestId = requestId;
+    if (requestId) {
+      lastHandledRequestId = requestId;
+      sendMessageAsync({
+        action: "BG_FRAME_STARTED",
+        requestId,
+        frameInstanceId: FRAME_INSTANCE_ID
+      }).catch(() => {});
+    }
 
+    let result;
     try {
       const data = await globalThis.AutofillStorage.getAllData();
       const profile =
@@ -1256,6 +1268,7 @@
 
       lastSummary = {
         ok: true,
+        frameInstanceId: FRAME_INSTANCE_ID,
         filled: res.filled,
         unsure: res.unsure,
         missed: res.missed,
@@ -1263,11 +1276,12 @@
         fileInputCount: fileInputs.length,
         resumeUrl: profile?.links?.resumeUrl || ""
       };
-      return lastSummary;
+      result = lastSummary;
     } catch (err) {
       console.warn(LOG_PREFIX, "runAutofill failed:", err);
-      return {
+      result = {
         ok: false,
+        frameInstanceId: FRAME_INSTANCE_ID,
         filled: 0,
         unsure: 0,
         missed: 0,
@@ -1277,6 +1291,16 @@
         error: err?.message || String(err)
       };
     }
+
+    if (requestId) {
+      sendMessageAsync({
+        action: "BG_FRAME_RESULT",
+        requestId,
+        ...result
+      }).catch(() => {});
+    }
+
+    return result;
   }
 
   async function fillSingleField(fieldKey) {
@@ -1404,6 +1428,21 @@
       .af-autodetect {
         right: 18px;
         bottom: 18px;
+      }
+      .af-toast {
+        pointer-events: auto;
+        position: fixed;
+        right: 18px;
+        bottom: 58px;
+        max-width: 300px;
+        padding: 9px 13px;
+        border-radius: 12px;
+        border: 1px solid #334155;
+        background: #101216;
+        color: #f8fafc;
+        font-size: 12px;
+        line-height: 1.4;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.3);
       }
       .af-picker {
         pointer-events: auto;
@@ -1667,6 +1706,25 @@
     };
   }
 
+  function showShadowToast(text) {
+    const shadow = ensureShadowUi();
+    if (!shadow) return;
+    if (toastTimerId) {
+      clearTimeout(toastTimerId);
+      toastTimerId = null;
+    }
+    shadow.querySelectorAll(".af-toast").forEach((n) => n.remove());
+    const toast = document.createElement("div");
+    toast.className = "af-toast";
+    toast.setAttribute("role", "status");
+    toast.textContent = text;
+    shadow.appendChild(toast);
+    toastTimerId = setTimeout(() => {
+      toast.remove();
+      toastTimerId = null;
+    }, 5000);
+  }
+
   async function maybeShowAutoDetectPill() {
     if (window.top !== window || autoDetectDismissed) return;
     try {
@@ -1684,10 +1742,24 @@
 
       const actionSpan = document.createElement("span");
       actionSpan.textContent = "Autofill Form";
-      actionSpan.addEventListener("click", () => {
-        sendMessageAsync({ action: "BG_FILL_ACTIVE_TAB" }).catch((err) =>
-          console.warn(LOG_PREFIX, "Floating autofill click failed:", err?.message || err)
-        );
+      actionSpan.addEventListener("click", async () => {
+        try {
+          const res = await sendMessageAsync({ action: "BG_FILL_ACTIVE_TAB" });
+          if (res && res.ok) {
+            const parts = [
+              `Filled ${Number(res.filled || 0)}, Unsure ${Number(res.unsure || 0)}, Missed ${Number(res.missed || 0)}`
+            ];
+            if (Number(res.fileInputCount || 0) > 0) {
+              parts.push("Upload resume manually.");
+            }
+            showShadowToast(parts.join(" · "));
+          } else {
+            showShadowToast(res?.error || "Could not autofill this page.");
+          }
+        } catch (err) {
+          console.warn(LOG_PREFIX, "Floating autofill click failed:", err?.message || err);
+          showShadowToast("Autofill failed on this page.");
+        }
       });
 
       const closeBtn = document.createElement("button");
