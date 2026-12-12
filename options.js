@@ -1001,7 +1001,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  tDate.value = new Date().toISOString().slice(0, 10);
+  tDate.value = storage.todayLocal();
 
   trackerAddForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1015,7 +1015,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
     state.applications.unshift(added);
     trackerAddForm.reset();
-    tDate.value = new Date().toISOString().slice(0, 10);
+    tDate.value = storage.todayLocal();
     renderTracker();
     setSaveStatus("Saved ✓", "saved");
   });
@@ -1037,7 +1037,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   exportCsvBtn.addEventListener("click", () => {
     const csv = storage.exportApplicationsCsv(state.applications);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = storage.todayLocal();
     downloadBlob(csv, `applications-${today}.csv`, "text/csv;charset=utf-8");
   });
 
@@ -1073,7 +1073,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   exportJsonBtn.addEventListener("click", async () => {
     const payload = await storage.exportAllData();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = storage.todayLocal();
     downloadBlob(
       JSON.stringify(payload, null, 2),
       `autofill-backup-${today}.json`,

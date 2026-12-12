@@ -186,7 +186,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     const tabs = await callAsync(api.tabs, "query", { active: true, currentWindow: true });
     activeTab = Array.isArray(tabs) ? tabs[0] || null : null;
-    logDate.value = new Date().toISOString().slice(0, 10);
+    logDate.value = globalThis.AutofillStorage.todayLocal();
 
     if (activeTab?.id) {
       const ctx = await callAsync(api.runtime, "sendMessage", {

@@ -101,3 +101,25 @@ describe("Task 3: partial import replace preserves omitted keys", () => {
     assert.equal(mockDb.settings.theme, "dark");
   });
 });
+
+describe("Task 6: todayLocal uses local calendar date instead of UTC", () => {
+  it("exports todayLocal(date) formatted as YYYY-MM-DD in local time", () => {
+    assert.equal(typeof storage.todayLocal, "function");
+    assert.equal(storage.todayLocal(new Date(2026, 0, 5, 0, 15, 0)), "2026-01-05");
+    assert.equal(storage.todayLocal(new Date(2026, 11, 12, 23, 59, 0)), "2026-12-12");
+
+    // Simulate UTC+5:30 at 00:15 local where UTC date is still previous day
+    const tzMock = {
+      getFullYear: () => 2026,
+      getMonth: () => 11,
+      getDate: () => 12,
+      toISOString: () => "2026-12-11T18:45:00.000Z"
+    };
+    assert.equal(storage.todayLocal(tzMock), "2026-12-12");
+  });
+
+  it("normalizeApplication defaults missing date to todayLocal()", () => {
+    const app = storage.normalizeApplication({ company: "Acme", role: "Intern" });
+    assert.equal(app.date, storage.todayLocal());
+  });
+});

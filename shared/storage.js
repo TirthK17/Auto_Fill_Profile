@@ -319,10 +319,18 @@
 
   const VALID_APP_STATUSES = ["Applied", "Interview", "Offer", "Rejected"];
 
+  function todayLocal(date = new Date()) {
+    const d = date && typeof date.getFullYear === "function" ? date : new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
   function normalizeApplication(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
     const status = VALID_APP_STATUSES.includes(src.status) ? src.status : "Applied";
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayLocal();
     return {
       id: asString(src.id).trim() || generateId("app"),
       company: asString(src.company).trim(),
@@ -760,6 +768,7 @@
 
   const exported = {
     VALID_APP_STATUSES,
+    todayLocal,
     generateId,
     createEmptyEducation,
     createEmptyExperience,
