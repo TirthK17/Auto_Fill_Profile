@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Job &amp; Internship Autofill — Options</title>
+  <link rel="stylesheet" href="shared/interface.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+    <header class="top-bar">
+      <div class="brand">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM19 2v6m-3-3h6"/></svg>
+        <div>
+          <h1>Autofill</h1>
+          <p class="subtitle">Job applications</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="saveIndicator" class="save-indicator" aria-live="polite">Saved</span>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Options sections">
+      <button type="button" role="tab" class="tab-btn active" data-tab="profiles" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0Z"/></svg>Profiles</button>
+      <button type="button" role="tab" class="tab-btn" data-tab="answers" aria-selected="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H10l-6 4V5a2 2 0 0 1 2-2ZM8 8h8M8 13h5"/></svg>Saved Answers</button>
+      <button type="button" role="tab" class="tab-btn" data-tab="tracker" aria-selected="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h18v14H3ZM8 7V3h8v4M3 12q9 4 18 0M12 13v3"/></svg>Application Tracker</button>
+      <button type="button" role="tab" class="tab-btn" data-tab="settings" aria-selected="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM17 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z"/></svg>Settings &amp; Backup</button>
+    </nav>
+    </aside>
+
+    <!-- PROFILES TAB -->
+    <section id="tab-profiles" class="tab-panel active" role="tabpanel">
+      <h2 class="page-title">Profiles</h2>
+      <div class="toolbar card">
+        <div class="toolbar-group">
+          <label for="profilePicker" class="inline-label">Editing Profile</label>
+          <select id="profilePicker" class="input select-sm"></select>
+        </div>
+        <div class="toolbar-actions">
+          <button type="button" id="newProfileBtn" class="btn btn-primary">+ New profile</button>
+          <button type="button" id="dupProfileBtn" class="btn btn-secondary">Duplicate</button>
+          <button type="button" id="delProfileBtn" class="btn btn-danger-outline">Delete</button>
+        </div>
+      </div>
+
+      <div id="profileValidationBox" class="alert alert-error hidden" role="alert"></div>
+
+      <form id="profileForm" class="profile-sections" novalidate>
+        <section class="card section-card">
+          <h2>Profile Details</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="profName">Profile Name *</label>
+              <input id="profName" type="text" class="input" placeholder="e.g. Internship, Full-time">
+            </div>
+            <div class="field checkbox-inline-wrap">
+              <label class="checkbox-label">
+                <input id="setActiveProfileChk" type="checkbox">
+                <span>Set as active profile for autofill</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section class="card section-card">
+          <h2>Personal Information</h2>
+          <div class="grid-3">
+            <div class="field">
+              <label for="pFirstName">First Name</label>
+              <input id="pFirstName" type="text" class="input" placeholder="Aarav">
+            </div>
+            <div class="field">
+              <label for="pLastName">Last Name</label>
+              <input id="pLastName" type="text" class="input" placeholder="Sharma">
+            </div>
+            <div class="field">
+              <label for="pFullName">Full Name</label>
+              <input id="pFullName" type="text" class="input" placeholder="Aarav Sharma">
+            </div>
+            <div class="field">
+              <label for="pEmail">Email</label>
+              <input id="pEmail" type="email" class="input" placeholder="aarav@example.com">
+              <span class="field-error" id="errEmail"></span>
+            </div>
+            <div class="field">
+              <label for="pPhone">Phone</label>
+              <input id="pPhone" type="tel" class="input" placeholder="+91 9876543210">
+              <span class="field-error" id="errPhone"></span>
+            </div>
+            <div class="field">
+              <label for="pAltPhone">Alternate Phone</label>
+              <input id="pAltPhone" type="tel" class="input" placeholder="Optional">
+              <span class="field-error" id="errAltPhone"></span>
+            </div>
+            <div class="field">
+              <label for="pDob">Date of Birth</label>
+              <input id="pDob" type="date" class="input">
+            </div>
+            <div class="field">
+              <label for="pGender">Gender</label>
+              <input id="pGender" type="text" class="input" list="genderSuggestions" placeholder="e.g. Male, Female, Non-binary">
+              <datalist id="genderSuggestions">
+                <option value="Male"></option>
+                <option value="Female"></option>
+                <option value="Non-binary"></option>
+                <option value="Prefer not to say"></option>
+              </datalist>
+            </div>
+            <div class="field">
+              <label for="pNationality">Nationality</label>
+              <input id="pNationality" type="text" class="input" placeholder="e.g. Indian">
+            </div>
+          </div>
+          <div class="grid-1 mt-12">
+            <div class="field">
+              <label for="pAddress">Street Address</label>
+              <input id="pAddress" type="text" class="input" placeholder="House / Street / Locality">
+            </div>
+          </div>
+          <div class="grid-4 mt-12">
+            <div class="field">
+              <label for="pCity">City</label>
+              <input id="pCity" type="text" class="input" placeholder="Bengaluru">
+            </div>
+            <div class="field">
+              <label for="pState">State / Province</label>
+              <input id="pState" type="text" class="input" placeholder="Karnataka">
+            </div>
+            <div class="field">
+              <label for="pCountry">Country</label>
+              <input id="pCountry" type="text" class="input" placeholder="India">
+            </div>
+            <div class="field">
+              <label for="pPincode">Pincode / ZIP</label>
+              <input id="pPincode" type="text" class="input" placeholder="560001">
+            </div>
+          </div>
+        </section>
+
+        <section class="card section-card">
+          <div class="section-head">
+            <h2>Education</h2>
+            <button type="button" id="addEduBtn" class="btn btn-secondary btn-sm">+ Add Education</button>
+          </div>
+          <div class="grid-2 mb-12">
+            <div class="field">
+              <label for="pTenth">10th Percentage / CGPA</label>
+              <input id="pTenth" type="text" class="input" placeholder="e.g. 95.4%">
+            </div>
+            <div class="field">
+              <label for="pTwelfth">12th Percentage / CGPA</label>
+              <input id="pTwelfth" type="text" class="input" placeholder="e.g. 93.8%">
+            </div>
+          </div>
+          <div id="educationList" class="repeatable-list"></div>
+        </section>
+
+        <section class="card section-card">
+          <h2>Links &amp; Resume</h2>
+          <div class="grid-3">
+            <div class="field">
+              <label for="pLinkedin">LinkedIn URL</label>
+              <input id="pLinkedin" type="url" class="input" placeholder="https://linkedin.com/in/username">
+              <span class="field-error" id="errLinkedin"></span>
+            </div>
+            <div class="field">
+              <label for="pGithub">GitHub URL</label>
+              <input id="pGithub" type="url" class="input" placeholder="https://github.com/username">
+              <span class="field-error" id="errGithub"></span>
+            </div>
+            <div class="field">
+              <label for="pPortfolio">Portfolio / Website URL</label>
+              <input id="pPortfolio" type="url" class="input" placeholder="https://yourportfolio.dev">
+              <span class="field-error" id="errPortfolio"></span>
+            </div>
+            <div class="field">
+              <label for="pLeetcode">LeetCode / Coding URL</label>
+              <input id="pLeetcode" type="url" class="input" placeholder="https://leetcode.com/u/username">
+              <span class="field-error" id="errLeetcode"></span>
+            </div>
+            <div class="field">
+              <label for="pTwitter">Twitter / X URL</label>
+              <input id="pTwitter" type="url" class="input" placeholder="https://x.com/username">
+              <span class="field-error" id="errTwitter"></span>
+            </div>
+            <div class="field">
+              <label for="pResumeUrl">Resume Link (Drive / PDF URL)</label>
+              <input id="pResumeUrl" type="url" class="input" placeholder="https://drive.google.com/...">
+              <span class="field-error" id="errResumeUrl"></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card section-card">
+          <div class="section-head">
+            <h2>Work Experience</h2>
+            <button type="button" id="addExpBtn" class="btn btn-secondary btn-sm">+ Add Experience</button>
+          </div>
+          <div id="experienceList" class="repeatable-list"></div>
+        </section>
+
+        <section class="card section-card">
+          <div class="section-head">
+            <h2>Projects</h2>
+            <button type="button" id="addProjBtn" class="btn btn-secondary btn-sm">+ Add Project</button>
+          </div>
+          <div id="projectsList" class="repeatable-list"></div>
+        </section>
+
+        <section class="card section-card">
+          <h2>Skills</h2>
+          <div class="field">
+            <label for="skillInput">Add skills (press Enter or comma to add)</label>
+            <div class="skill-input-row">
+              <input id="skillInput" type="text" class="input" placeholder="e.g. TypeScript, React, Python, SQL">
+              <button type="button" id="addSkillBtn" class="btn btn-secondary">Add</button>
+            </div>
+          </div>
+          <div id="skillsChips" class="chips-wrap" aria-label="Skills list"></div>
+        </section>
+
+        <section class="card section-card">
+          <h2>Job Preferences</h2>
+          <div class="grid-3">
+            <div class="field">
+              <label for="prefNotice">Notice Period / Availability</label>
+              <input id="prefNotice" type="text" class="input" placeholder="e.g. Immediate, 30 days">
+            </div>
+            <div class="field">
+              <label for="prefCurrentCtc">Current CTC / Salary</label>
+              <input id="prefCurrentCtc" type="text" class="input" placeholder="e.g. 8 LPA or N/A">
+            </div>
+            <div class="field">
+              <label for="prefExpectedCtc">Expected CTC / Salary</label>
+              <input id="prefExpectedCtc" type="text" class="input" placeholder="e.g. 12 LPA">
+            </div>
+            <div class="field">
+              <label for="prefRelocate">Willing to Relocate</label>
+              <select id="prefRelocate" class="input">
+                <option value="">Not specified</option>
+                <option value="Yes">Yes</option>
+                <option value="No">No</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="prefWorkAuth">Work Authorization</label>
+              <input id="prefWorkAuth" type="text" class="input" list="workAuthSuggestions" placeholder="e.g. Authorized - No sponsorship needed">
+              <datalist id="workAuthSuggestions">
+                <option value="Authorized - No sponsorship needed"></option>
+                <option value="Yes"></option>
+                <option value="Requires visa sponsorship"></option>
+              </datalist>
+            </div>
+            <div class="field">
+              <label for="prefLocation">Preferred Location</label>
+              <input id="prefLocation" type="text" class="input" placeholder="e.g. Bengaluru, Remote">
+            </div>
+          </div>
+        </section>
+      </form>
+    </section>
+
+    <!-- SAVED ANSWERS TAB -->
+    <section id="tab-answers" class="tab-panel" role="tabpanel">
+      <h2 class="page-title">Saved answers</h2>
+      <div class="toolbar card">
+        <div>
+          <h2 class="panel-title">Saved Answers Library</h2>
+          <p class="panel-desc">Shown in a floating picker on open-ended textareas. Use <code>{company}</code> and <code>{role}</code> placeholders.</p>
+        </div>
+        <div class="toolbar-actions">
+          <input id="answerSearch" type="search" class="input search-sm" placeholder="Search answers…">
+          <button type="button" id="addAnswerBtn" class="btn btn-primary">+ Add Answer</button>
+        </div>
+      </div>
+      <div id="answersList" class="answers-list"></div>
+    </section>
+
+    <!-- APPLICATION TRACKER TAB -->
+    <section id="tab-tracker" class="tab-panel" role="tabpanel">
+      <h2 class="page-title">Application tracker</h2>
+      <div class="stats-grid" id="trackerStats"></div>
+
+      <section class="card section-card">
+        <div class="section-head">
+          <h2>Add Application</h2>
+          <button type="button" id="exportCsvBtn" class="btn btn-secondary btn-sm">Export CSV</button>
+        </div>
+        <form id="trackerAddForm" class="tracker-add-form">
+          <div class="grid-3">
+            <div class="field">
+              <label for="tCompany">Company *</label>
+              <input id="tCompany" type="text" class="input" required placeholder="Acme Corp">
+            </div>
+            <div class="field">
+              <label for="tRole">Role *</label>
+              <input id="tRole" type="text" class="input" required placeholder="SWE Intern">
+            </div>
+            <div class="field">
+              <label for="tStatus">Status</label>
+              <select id="tStatus" class="input">
+                <option value="Applied">Applied</option>
+                <option value="Interview">Interview</option>
+                <option value="Offer">Offer</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tDate">Date</label>
+              <input id="tDate" type="date" class="input">
+            </div>
+            <div class="field">
+              <label for="tUrl">Job URL</label>
+              <input id="tUrl" type="url" class="input" placeholder="https://...">
+            </div>
+            <div class="field">
+              <label for="tNotes">Notes</label>
+              <input id="tNotes" type="text" class="input" placeholder="Referral, OA date, etc.">
+            </div>
+          </div>
+          <div class="mt-12">
+            <button type="submit" class="btn btn-primary">Add to Tracker</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card section-card">
+        <div class="toolbar-inline">
+          <input id="trackerSearch" type="search" class="input search-sm" placeholder="Filter by company, role, notes…">
+          <select id="trackerStatusFilter" class="input select-sm">
+            <option value="ALL">All Statuses</option>
+            <option value="Applied">Applied</option>
+            <option value="Interview">Interview</option>
+            <option value="Offer">Offer</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table class="tracker-table">
+            <thead>
+              <tr>
+                <th><button type="button" class="sort-btn" data-sort="company">Company</button></th>
+                <th><button type="button" class="sort-btn" data-sort="role">Role</button></th>
+                <th><button type="button" class="sort-btn" data-sort="date">Date</button></th>
+                <th><button type="button" class="sort-btn" data-sort="status">Status</button></th>
+                <th>Notes</th>
+                <th>Link</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="trackerTableBody"></tbody>
+          </table>
+        </div>
+        <p id="trackerEmpty" class="empty-msg hidden">No applications match your filter yet.</p>
+      </section>
+    </section>
+
+    <!-- SETTINGS & BACKUP TAB -->
+    <section id="tab-settings" class="tab-panel" role="tabpanel">
+      <h2 class="page-title">Settings &amp; backup</h2>
+      <div class="grid-2 settings-grid">
+        <section class="card section-card">
+          <h2>Extension Behavior</h2>
+          <div class="setting-row">
+            <label class="switch-label">
+              <input id="setManualOnly" type="checkbox">
+              <span>
+                <strong>Only fill on sites I click Fill on</strong>
+                <small>Never auto-fill pages automatically on load (recommended)</small>
+              </span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="switch-label">
+              <input id="setAutoDetect" type="checkbox">
+              <span>
+                <strong>Auto-detect application forms</strong>
+                <small>Show a small floating "Autofill Form" pill when a form is detected</small>
+              </span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="switch-label">
+              <input id="setHighlight" type="checkbox">
+              <span>
+                <strong>Highlight fill results</strong>
+                <small>Green = filled, Yellow = unsure, Red = missed required (clears after 8s)</small>
+              </span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="switch-label">
+              <input id="setOverwrite" type="checkbox">
+              <span>
+                <strong>Overwrite existing field values</strong>
+                <small>Replace values even if an input is not empty</small>
+              </span>
+            </label>
+          </div>
+          <div class="grid-2 mt-12">
+            <div class="field">
+              <label for="setDateFormat">Text Date Format</label>
+              <select id="setDateFormat" class="input">
+                <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+                <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setTheme">Theme</label>
+              <select id="setTheme" class="input">
+                <option value="system">System Default</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section class="card section-card">
+          <h2>Import &amp; Export (JSON)</h2>
+          <p class="panel-desc">All data lives locally in your browser's <code>storage.local</code>. Export backups regularly or transfer across browsers.</p>
+          <div class="mt-12">
+            <button type="button" id="exportJsonBtn" class="btn btn-primary">Export All Data (JSON)</button>
+          </div>
+
+          <hr class="divider">
+
+          <div class="field">
+            <label for="importFileInput">Import Backup JSON</label>
+            <input id="importFileInput" type="file" accept=".json,application/json" class="input">
+          </div>
+          <div id="importPreviewBox" class="import-preview hidden">
+            <p id="importPreviewText"></p>
+            <div class="toolbar-actions mt-8">
+              <button type="button" id="importMergeBtn" class="btn btn-secondary">Merge with Existing</button>
+              <button type="button" id="importReplaceBtn" class="btn btn-danger-outline">Replace All Data</button>
+            </div>
+          </div>
+          <div id="importStatusBox" class="alert hidden" role="status"></div>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <script src="shared/storage.js"></script>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

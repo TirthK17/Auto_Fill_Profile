@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Job &amp; Internship Autofill</title>
+  <link rel="stylesheet" href="shared/interface.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup-shell">
+    <header class="popup-header">
+      <div class="brand">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM19 2v6m-3-3h6"/></svg>
+        <div>
+          <h1 class="brand-title">Autofill</h1>
+          <p class="brand-sub" id="pageStatusText">Checking page…</p>
+        </div>
+      </div>
+      <button type="button" id="optionsBtn" class="icon-btn" title="Open Options &amp; Profiles" aria-label="Open Options">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM17 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z"/></svg>
+      </button>
+    </header>
+
+    <section class="card" aria-label="Profile selection">
+      <label for="profileSelect" class="field-label">Active Profile</label>
+      <select id="profileSelect" class="select-input"></select>
+    </section>
+
+    <section class="actions" aria-label="Quick actions">
+      <button type="button" id="fillBtn" class="btn btn-primary">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM19 2v6m-3-3h6"/></svg><span>Fill this page</span>
+        <kbd class="shortcut-hint" id="shortcutHint">Ctrl+Shift+F</kbd>
+      </button>
+      <div class="btn-row">
+        <button type="button" id="clearBtn" class="btn btn-secondary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 14 14 3l7 7-11 11H9ZM8 9l7 7M9 21h12"/></svg>Clear highlights</button>
+        <button type="button" id="logToggleBtn" class="btn btn-secondary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>Log application</button>
+      </div>
+    </section>
+
+    <section id="logDrawer" class="card drawer hidden" aria-label="Log current application">
+      <div class="drawer-header">
+        <h2>Log This Application</h2>
+        <button type="button" id="logCancelBtn" class="text-btn" aria-label="Close application logger">Close</button>
+      </div>
+      <form id="logForm" class="log-form">
+        <div class="form-row">
+          <label for="logCompany" class="field-label">Company</label>
+          <input id="logCompany" type="text" class="text-input" placeholder="e.g. Acme Corp" required>
+        </div>
+        <div class="form-row">
+          <label for="logRole" class="field-label">Role</label>
+          <input id="logRole" type="text" class="text-input" placeholder="e.g. Software Engineer Intern">
+        </div>
+        <div class="form-row two-col">
+          <div>
+            <label for="logStatus" class="field-label">Status</label>
+            <select id="logStatus" class="select-input">
+              <option value="Applied">Applied</option>
+              <option value="Interview">Interview</option>
+              <option value="Offer">Offer</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+          </div>
+          <div>
+            <label for="logDate" class="field-label">Date</label>
+            <input id="logDate" type="date" class="text-input">
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="logUrl" class="field-label">Application URL</label>
+          <input id="logUrl" type="url" class="text-input" placeholder="https://...">
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">Save to Tracker</button>
+      </form>
+    </section>
+
+    <section id="feedbackBanner" class="banner hidden" role="status" aria-live="polite"></section>
+
+    <section id="summaryCard" class="card summary-card hidden" aria-label="Fill summary">
+      <p class="summary-headline" id="summaryHeadline"></p>
+      <div class="stat-pills">
+        <span class="pill pill-green" id="pillFilled">Filled 0</span>
+        <span class="pill pill-yellow" id="pillUnsure">Unsure 0</span>
+        <span class="pill pill-red" id="pillMissed">Missed 0</span>
+      </div>
+      <div id="resumeNote" class="resume-note hidden"></div>
+      <div id="missedWrap" class="missed-wrap hidden">
+        <p class="missed-title">Missed required fields:</p>
+        <ul id="missedList" class="missed-list"></ul>
+      </div>
+    </section>
+
+    <footer class="popup-footer">
+      <span>100% local · Never auto-submits</span>
+      <button type="button" id="openTrackerBtn" class="text-btn">Tracker &#8599;</button>
+    </footer>
+  </main>
+
+  <script src="shared/storage.js"></script>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

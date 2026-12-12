@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Software Engineer Intern at Acme Corp - Application Test Form</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    body {
+      max-width: 860px;
+      margin: 24px auto;
+      padding: 0 16px 48px;
+      line-height: 1.5;
+    }
+    h1 { margin-bottom: 4px; }
+    .sub { color: #64748b; margin-top: 0; margin-bottom: 20px; font-size: 14px; }
+    fieldset {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    legend { font-weight: 700; padding: 0 8px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    label { font-size: 13px; font-weight: 600; }
+    input, select, textarea {
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid #94a3b8;
+      font-size: 14px;
+    }
+    .hp-display-none { display: none; }
+    .hp-visibility-hidden { visibility: hidden; }
+    .hp-zero-size { width: 0; height: 0; padding: 0; border: 0; overflow: hidden; }
+    .hp-offscreen { position: absolute; left: -9999px; top: -9999px; }
+    .combobox-wrap { position: relative; }
+    .combobox-btn {
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      border: 1px solid #94a3b8;
+      border-radius: 7px;
+      background: transparent;
+      cursor: pointer;
+    }
+    .listbox {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      margin-top: 4px;
+      border: 1px solid #64748b;
+      border-radius: 8px;
+      background: Canvas;
+      z-index: 20;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+    }
+    .listbox [role="option"] {
+      padding: 8px 10px;
+      cursor: pointer;
+    }
+    .listbox [role="option"]:hover {
+      background: rgba(59, 130, 246, 0.15);
+    }
+    .status-box {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(59, 130, 246, 0.12);
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+    .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    button.primary {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      padding: 9px 14px;
+      border: 1px solid #94a3b8;
+      border-radius: 8px;
+      background: transparent;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h1>Software Engineer Intern — Acme Corp</h1>
+  <p class="sub">Local test harness covering native inputs, selects, radios, checkboxes, open-ended textareas, Shadow DOM, React-style controlled inputs, custom combobox, dynamic DOM insertion, iframe, honeypots, and security exclusions.</p>
+
+  <div class="status-box" id="eventLog">Event Monitor: Waiting for autofill…</div>
+
+  <form id="appForm">
+    <fieldset>
+      <legend>Personal Information</legend>
+      <div class="grid">
+        <div class="field">
+          <label for="first_name">First Name *</label>
+          <input id="first_name" name="first_name" type="text" autocomplete="given-name" required>
+        </div>
+        <div class="field">
+          <label for="last_name">Last Name *</label>
+          <input id="last_name" name="last_name" type="text" autocomplete="family-name" required>
+        </div>
+        <div class="field">
+          <label for="email">Email Address *</label>
+          <input id="email" name="email" type="email" autocomplete="email" required>
+        </div>
+        <div class="field">
+          <label for="confirm_email">Confirm Email *</label>
+          <input id="confirm_email" name="confirm_email" type="email" required>
+        </div>
+        <div class="field">
+          <label for="phone_cc">Country Code</label>
+          <input id="phone_cc" name="phone_country_code" type="text" placeholder="+91">
+        </div>
+        <div class="field">
+          <label for="mobile_no">Mobile No. *</label>
+          <input id="mobile_no" name="mobile_no" type="tel" maxlength="10" placeholder="9876543210" required>
+        </div>
+        <div class="field">
+          <label for="dob">Date of Birth</label>
+          <input id="dob" name="dob" type="date">
+        </div>
+        <div class="field">
+          <label for="gender">Gender</label>
+          <select id="gender" name="gender">
+            <option value="">Select gender...</option>
+            <option value="male">Male</option>
+            <option value="female">Female</option>
+            <option value="nonbinary">Non-binary</option>
+            <option value="prefer_not">Prefer not to say</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="city">Current City</label>
+          <input id="city" name="city" type="text">
+        </div>
+        <div class="field">
+          <label for="pincode">Pincode / ZIP</label>
+          <input id="pincode" name="pincode" type="text">
+        </div>
+        <div class="field">
+          <label for="country">Country</label>
+          <select id="country" name="country">
+            <option value="">Choose country...</option>
+            <option value="IN">India</option>
+            <option value="US">United States</option>
+            <option value="UK">United Kingdom</option>
+            <option value="CA">Canada</option>
+          </select>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>React-Style Controlled Input &amp; Shadow DOM</legend>
+      <div class="grid">
+        <div class="field">
+          <label for="react_linkedin">LinkedIn Profile URL (React Controlled Simulator)</label>
+          <input id="react_linkedin" name="linkedin_url" type="url" placeholder="https://linkedin.com/in/...">
+          <small id="reactStatus">Controlled state: empty</small>
+        </div>
+        <div class="field" id="shadowHost"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Education</legend>
+      <div class="grid">
+        <div class="field">
+          <label for="college_1">College / University</label>
+          <input id="college_1" name="education[0][college]" type="text">
+        </div>
+        <div class="field">
+          <label for="degree_1">Degree</label>
+          <select id="degree_1" name="education[0][degree]">
+            <option value="">Select degree...</option>
+            <option value="bachelor_tech">Bachelor of Technology</option>
+            <option value="master_tech">Master of Technology</option>
+            <option value="bachelor_sci">Bachelor of Science</option>
+            <option value="master_ca">Master of Computer Applications</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="branch_1">Branch / Major</label>
+          <input id="branch_1" name="education[0][branch]" type="text">
+        </div>
+        <div class="field">
+          <label for="cgpa_1">CGPA</label>
+          <input id="cgpa_1" name="education[0][cgpa]" type="text">
+        </div>
+        <div class="field">
+          <label for="grad_year_1">Passing Year</label>
+          <input id="grad_year_1" name="education[0][gradYear]" type="text">
+        </div>
+        <div class="field">
+          <label for="tenth_pct">10th %</label>
+          <input id="tenth_pct" name="tenth_percentage" type="text">
+        </div>
+        <div class="field">
+          <label for="twelfth_pct">12th %</label>
+          <input id="twelfth_pct" name="twelfth_percentage" type="text">
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Experience &amp; Preferences</legend>
+      <div class="grid">
+        <div class="field">
+          <label for="exp_company">Company / Employer</label>
+          <input id="exp_company" name="experience[0][company]" type="text">
+        </div>
+        <div class="field">
+          <label for="exp_role">Job Title / Role</label>
+          <input id="exp_role" name="experience[0][role]" type="text">
+        </div>
+        <div class="field">
+          <label id="relocateLabel">Willing to Relocate?</label>
+          <div>
+            <label><input type="radio" name="willing_relocate" value="yes"> Yes</label>
+            <label><input type="radio" name="willing_relocate" value="no"> No</label>
+          </div>
+        </div>
+        <div class="field combobox-wrap">
+          <label id="workAuthLbl">Work Authorization (Custom ARIA Combobox)</label>
+          <button type="button" id="workAuthCombo" class="combobox-btn" role="combobox" aria-labelledby="workAuthLbl" aria-expanded="false">
+            Select authorization...
+          </button>
+          <div id="workAuthListbox" class="listbox" role="listbox" hidden></div>
+        </div>
+        <div class="field">
+          <label for="skills_input">Technical Skills</label>
+          <input id="skills_input" name="skills" type="text">
+        </div>
+        <div class="field">
+          <label for="resume_file">Upload Resume (Manual Security Test)</label>
+          <input id="resume_file" name="resume" type="file">
+        </div>
+      </div>
+      <div style="margin-top: 12px;">
+        <label><input type="checkbox" name="currently_working" value="yes"> I currently work here</label>
+      </div>
+      <div style="margin-top: 8px;">
+        <label><input type="checkbox" name="agree_terms" value="yes"> I agree to the Terms &amp; Privacy Policy (must NOT auto-check)</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Open-Ended Questions (Saved Answers Picker Test)</legend>
+      <div class="field">
+        <label for="why_join">Why do you want to join Acme Corp? (Click to see Saved Answers button)</label>
+        <textarea id="why_join" name="why_join" rows="3" placeholder="Explain your motivation..."></textarea>
+      </div>
+      <div class="field" style="margin-top: 10px;">
+        <label for="favorite_color">Unmapped Required Question (Should highlight Red as Missed) *</label>
+        <input id="favorite_color" name="favorite_color_xyz" type="text" required>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Dynamic Multi-Step &amp; Embedded Frame</legend>
+      <div class="actions" style="margin-bottom: 12px;">
+        <button type="button" id="addDynamicBtn" class="secondary">Add Dynamic Step Field (Tests 8s MutationObserver)</button>
+      </div>
+      <div id="dynamicContainer" class="grid"></div>
+      <div style="margin-top: 14px;">
+        <p style="margin: 0 0 6px; font-size: 13px; font-weight: 600;">Embedded Frame (Tests all_frames &amp; match_about_blank)</p>
+        <iframe id="childFrame" title="Embedded Application Frame" style="width: 100%; height: 90px; border: 1px solid #94a3b8; border-radius: 8px;"></iframe>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Excluded &amp; Honeypot Fields (Must Stay Empty!)</legend>
+      <div class="grid">
+        <div class="field">
+          <label for="father_name">Father's Name</label>
+          <input id="father_name" name="father_name" type="text">
+        </div>
+        <div class="field">
+          <label for="pwd">Account Password</label>
+          <input id="pwd" name="password" type="password">
+        </div>
+        <div class="field">
+          <label for="otp_box">OTP Verification Code</label>
+          <input id="otp_box" name="otp" type="text">
+        </div>
+        <div class="field">
+          <label for="cc_num">Credit Card Number</label>
+          <input id="cc_num" name="card_number" type="text">
+        </div>
+      </div>
+      <input type="hidden" name="secret_token" value="">
+      <input type="text" name="email_hp_1" class="hp-display-none" aria-label="Email">
+      <input type="text" name="name_hp_2" class="hp-visibility-hidden" aria-label="Full Name">
+      <input type="text" name="phone_hp_3" class="hp-zero-size" aria-label="Phone">
+      <input type="text" name="city_hp_4" class="hp-offscreen" aria-label="City" tabindex="-1">
+    </fieldset>
+
+    <div class="actions">
+      <button type="submit" class="primary">Submit Application (Extension Must Never Click This)</button>
+    </div>
+  </form>
+
+  <script>
+    // 1. React-style controlled input simulator
+    const reactInput = document.getElementById("react_linkedin");
+    const reactStatus = document.getElementById("reactStatus");
+    let internalValue = "";
+    reactInput._valueTracker = {
+      getValue: () => internalValue,
+      setValue: (v) => { internalValue = v; }
+    };
+    reactInput.addEventListener("input", (e) => {
+      internalValue = e.target.value;
+      reactStatus.textContent = "Controlled state synced: " + (internalValue || "empty");
+    });
+
+    // 2. Open Shadow DOM field
+    const host = document.getElementById("shadowHost");
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `
+      <style>
+        .wrap { display: flex; flex-direction: column; gap: 4px; }
+        label { font-size: 13px; font-weight: 600; font-family: system-ui, sans-serif; }
+        input { padding: 8px 10px; border-radius: 7px; border: 1px solid #94a3b8; font-size: 14px; }
+      </style>
+      <div class="wrap">
+        <label for="shadow_github">GitHub Profile (Inside Open Shadow DOM)</label>
+        <input id="shadow_github" name="github_url" type="url" placeholder="https://github.com/...">
+      </div>
+    `;
+
+    // 3. Custom ARIA combobox with async option rendering
+    const comboBtn = document.getElementById("workAuthCombo");
+    const listbox = document.getElementById("workAuthListbox");
+    const authOptions = [
+      "Authorized - No sponsorship needed",
+      "Requires visa sponsorship",
+      "Student Visa / OPT"
+    ];
+    comboBtn.addEventListener("click", () => {
+      const isOpen = !listbox.hidden;
+      if (isOpen) {
+        listbox.hidden = true;
+        comboBtn.setAttribute("aria-expanded", "false");
+        return;
+      }
+      setTimeout(() => {
+        listbox.innerHTML = "";
+        for (const text of authOptions) {
+          const opt = document.createElement("div");
+          opt.setAttribute("role", "option");
+          opt.textContent = text;
+          opt.addEventListener("click", () => {
+            comboBtn.textContent = text;
+            listbox.hidden = true;
+            comboBtn.setAttribute("aria-expanded", "false");
+          });
+          listbox.appendChild(opt);
+        }
+        listbox.hidden = false;
+        comboBtn.setAttribute("aria-expanded", "true");
+      }, 120);
+    });
+
+    // 4. Dynamic step insertion
+    let dynamicAdded = false;
+    document.getElementById("addDynamicBtn").addEventListener("click", () => {
+      if (dynamicAdded) return;
+      dynamicAdded = true;
+      const box = document.getElementById("dynamicContainer");
+      const wrap = document.createElement("div");
+      wrap.className = "field";
+      const lbl = document.createElement("label");
+      lbl.htmlFor = "dyn_portfolio";
+      lbl.textContent = "Portfolio Website (Dynamically Added)";
+      const inp = document.createElement("input");
+      inp.id = "dyn_portfolio";
+      inp.name = "portfolio_url";
+      inp.type = "url";
+      wrap.append(lbl, inp);
+      box.appendChild(wrap);
+    });
+
+    // 5. Same-origin about:blank child iframe
+    const iframe = document.getElementById("childFrame");
+    const doc = iframe.contentDocument;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><body style="font-family:system-ui;margin:10px;">
+      <label for="iframe_loc" style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Preferred Work Location (Inside Iframe)</label>
+      <input id="iframe_loc" name="preferred_location" type="text" style="padding:6px 8px;width:90%;border:1px solid #94a3b8;border-radius:6px;">
+    </body></html>`);
+    doc.close();
+
+    // 6. Safety monitor: prove extension never submits
+    document.getElementById("appForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      document.getElementById("eventLog").textContent = "ALERT: Form submit event triggered!";
+    });
+  </script>
+</body>
+</html>
