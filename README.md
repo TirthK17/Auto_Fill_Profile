@@ -104,7 +104,7 @@ Firefox 128 is the first release with [optional host permissions](https://github
 ### Set up optional Gemini assistance
 
 1. Create a key in [Google AI Studio](https://aistudio.google.com/apikey). Follow [Google's key guidance](https://ai.google.dev/gemini-api/docs/api-key) and restrict it to the Gemini API. Your key is stored **unencrypted in this browser profile**. Anyone with access to the profile may be able to read it. Free and paid tiers have different data handling. Check [Google's current terms](https://ai.google.dev/gemini-api/terms) before sharing personal data.
-2. Open **Options > AI**, enter your key and choose or type a model ID. The default is `gemini-2.5-flash`. Turn on **Enable AI** and grant access to the single Google host. **Test Connection** sends an empty mapping request without your profile.
+2. Open **Options > AI**, enter your key and choose or type a model ID. The default is `gemini-2.5-flash`. Turn on **Enable AI** and grant access to the single Google host. **Test Connection** sends one synthetic city field and a fictional profile to check the response schema.
 3. Visit the application, return directly to Options in the same window and click **Preview what will be sent**. This local dry run shows the JSON request bodies for eligible fields on the most recently visited tab. It omits the key and cached mappings. Without frame access it can preview only the main document. Later page changes, dynamic fields and manual draft hints can change what is sent.
 4. Click **Fill**. Local matching runs first. Gemini can help with remaining empty, unrecognized fields. Yellow AI-assisted results have a separate count. If the profile lacks evidence, enter the answer yourself. For example, save the actual discovery source in Job Preferences only if it applies to the application. A LinkedIn URL does not establish how you heard about a job.
 5. For a long question, focus the field and open **Saved Answers > Draft with AI**. Supply missing company and role, optionally add a hint, then edit, regenerate, cancel or insert the preview. Drafts combine supported first-person sentences and profile descriptions. The validator rejects unsupported combinations, so some questions will have no draft. Automatic insertion during Fill is a separate opt-in and requires detected job context.
@@ -134,6 +134,8 @@ Then open `http://localhost:8080/test-form.html`.
 ### Automated checks
 
 With a recent Node.js installation, run `npm ci`, `npm test` and `npm run lint`. For the browser test, install Chrome for Testing with `npx playwright install chromium --no-shell` and run `npm run test:e2e`. The test serves only the fixture at `http://127.0.0.1:8089/test-form.html`, mocks the native permission decision and intercepts Gemini requests. No real API key is needed.
+
+For a live schema check, set `GEMINI_API_KEY` in the process environment and optionally set `GEMINI_MODEL`. Run `npm run ai:smoke`. This separate Node command sends one synthetic request to Google, uses API quota and prints only PASS or FAIL with the HTTP status. It refuses to run without a key. Keep secrets out of files and shell history.
 
 ### Manual Test Checklist
 

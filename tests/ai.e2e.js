@@ -135,12 +135,13 @@ async function run() {
             field.label.includes("hear about us")
               ? {
                   id: field.id,
-                  value: null,
+                  text: null, checked: null,
                   optionIndex: 1,
                   source: "preferences.discoverySource",
                   confidence: 0.95
                 }
-              : { id: field.id, value: null, optionIndex: null, source: "none", confidence: 0 }
+              : field.id === "probe" ? {id:"probe",text:"Paris",checked:null,optionIndex:null,source:"personal.city",confidence:1}
+              : { id: field.id, text: null, checked:null, optionIndex: null, source: "none", confidence: 0 }
           )
         : data.question.includes("project")
           ? { answer: "I worked on Atlas.", sources: ["projects[0].title"] }

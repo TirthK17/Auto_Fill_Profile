@@ -1113,7 +1113,8 @@
     const current = describe(entry,field.id);
     if (!current || JSON.stringify(current.field) !== JSON.stringify(field)) return false;
     const {el,kind} = entry;
-    const {optionIndex:index,value} = result;
+    const {optionIndex:index} = result;
+    const value = result.checked ?? result.text;
     if (index !== null) {
       if (!field.options.some(o => o.index === index)) return false;
       if (kind === "select") return fillSelectElement(el,null,index);

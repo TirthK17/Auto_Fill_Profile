@@ -37,7 +37,7 @@ const field = {
   kind: "select",
   options: [{ index: 1, text: "LinkedIn" }]
 };
-const row = { id: "f0", value: null, optionIndex: 1, confidence: 0.9, source: "preferences.discoverySource" };
+const row = { id: "f0", text: null, checked: null, optionIndex: 1, confidence: 0.9, source: "preferences.discoverySource" };
 const body = ai.buildFieldBatchRequest([field], digest, {});
 test("local profile values are eligible while AI and unmapped attestations stay separate", () => {
   const matcher = require("../shared/matcher");
@@ -96,11 +96,23 @@ test("untrusted instructions cannot escape delimiters or override validation", (
   assert.equal(request.contents[0].parts[0].text.split("</form_data>").length, 2);
   assert.doesNotMatch(JSON.stringify(request), /secret/);
 });
+test("conservative schema, fixture validation and exclusive boolean results", () => {
+  const schema = body.generationConfig.responseSchema;
+  assert.doesNotMatch(JSON.stringify(schema), /anyOf|NULL|minimum|maximum/);
+  assert.deepEqual(schema.items.properties.checked,{type:"BOOLEAN",nullable:true});
+  const d = {id:"f0",type:"checkbox",label:"Current position"};
+  const r = {...row,source:"experience[0].current",optionIndex:null,checked:false};
+  assert.deepEqual(ai.validateFieldResult(d,r,digest),r);
+  assert.equal(ai.validateFieldResult(d,{...r,text:"false"},digest),null);
+  assert.equal(ai.validateFieldResult(d,{...r,checked:"false"},digest),null);
+  assert.equal(ai.validProbe([]),false);
+  assert.equal(ai.validProbe([{...row,id:"probe",source:"personal.city",text:"Paris",optionIndex:null}]),true);
+});
 test("strict option, type, provenance and confidence checks", () => {
   assert.deepEqual(ai.validateFieldResult(field, row, digest), row);
   for (const patch of [
     { optionIndex: 2 },
-    { optionIndex: null, value: "LinkedIn" },
+    { optionIndex: null, text: "LinkedIn" },
     { confidence: 0.59 },
     { source: "none" },
     { extra: true },
@@ -120,7 +132,7 @@ test("strict option, type, provenance and confidence checks", () => {
   ]) {
     const d = { id: "f0", type, label: "Other" };
     assert.equal(
-      ai.validateFieldResult(d, { ...row, optionIndex: null, value, source: "personal.email" }, digest),
+      ai.validateFieldResult(d, { ...row, optionIndex: null, text: value, source: "personal.email" }, digest),
       null
     );
   }
@@ -166,7 +178,7 @@ test("a plausible but unrelated personal detail cannot answer a pronoun question
   assert.equal(
     ai.validateFieldResult(
       d,
-      { ...row, value: "a@example.com", optionIndex: null, source: "personal.email" },
+      { ...row, text: "a@example.com", optionIndex: null, source: "personal.email" },
       digest
     ),
     null

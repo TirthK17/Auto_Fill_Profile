@@ -764,8 +764,8 @@
       return raw;
     };
     if (action === "AI_TEST_CONNECTION") {
-      const raw = await generate(ai.buildFieldBatchRequest([],{},{}));
-      return {ok:Array.isArray(raw)};
+      const raw = await generate(ai.probeBody());
+      return ai.validProbe(raw) ? {ok:true} : {ok:false,error:"Gemini returned an invalid mapping for the test field."};
     }
     if (action === "AI_DRAFT_ANSWER") {
       if (!job?.company || !job.role || !question?.label || (requestId && !config.autoDraftOnFill)) {

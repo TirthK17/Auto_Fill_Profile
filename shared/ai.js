@@ -128,10 +128,11 @@
     type: "ARRAY",
     items: object({
       id: string,
-      value: { anyOf: [string, { type: "BOOLEAN" }, { type: "NULL" }] },
+      text: nullable("STRING"),
+      checked: nullable("BOOLEAN"),
       optionIndex: nullable("INTEGER"),
       source: string,
-      confidence: { type: "NUMBER", minimum: 0, maximum: 1 }
+      confidence: { type: "NUMBER" }
     })
   };
   function request(system, data, responseSchema, temperature) {
@@ -153,7 +154,7 @@
   }
   function buildFieldBatchRequest(ds, digest, ctx) {
     return request(
-      "For each id return the exact profile value, boolean for checkbox, or only a listed optionIndex with null value for choices. Use null for unused properties. source must be the exact profile path (e.g. experience[0].company), derived for combined names or skills, or none when unknown. Confidence 0 to 1. Never infer referral source from social links.",
+      "For each id return exactly one of text (exact profile string), checked (boolean for checkbox), or a listed optionIndex for choices. Use null for unused properties. source must be the exact profile path (e.g. experience[0].company), derived for combined names or skills, or none when unknown. Confidence 0 to 1. Never infer referral source from social links.",
       { profile: digest, job: job(ctx), fields: fields(ds) },
       fieldSchema,
       0.2
@@ -235,7 +236,7 @@
       /\bpronouns?\b/i.test(context(d)) ||
       !r ||
       r.id !== d.id ||
-      Object.keys(r).sort().join() !== "confidence,id,optionIndex,source,value" ||
+      Object.keys(r).sort().join() !== "checked,confidence,id,optionIndex,source,text" ||
       !Number.isFinite(r.confidence) ||
       r.confidence < 0.6 ||
       r.confidence > 1 ||
@@ -243,8 +244,12 @@
     )
       return null;
     const choice = /select|radio|combobox|listbox/.test([d.kind, d.type, d.role].join(" "));
-    const value = choice ? d.options?.find((o) => !o.disabled && o.index === r.optionIndex)?.text : r.value;
-    if (choice ? !Number.isInteger(r.optionIndex) || r.value !== null : r.optionIndex !== null) return null;
+    const checkbox = d.type === "checkbox";
+    if ((choice || checkbox) && r.text !== null) return null;
+    if (!checkbox && r.checked !== null) return null;
+    if (choice ? !Number.isInteger(r.optionIndex) : r.optionIndex !== null) return null;
+    const value = choice ? d.options?.find(o => !o.disabled && o.index === r.optionIndex)?.text
+      : checkbox ? r.checked : r.text;
     const source = fact(digest, r.source);
     const derived = [
       digest.skills?.join(", "),
@@ -340,6 +345,16 @@
       : null;
   }
 
+  const probeField = {id:"probe",type:"text",label:"City"};
+  const probeDigest = {personal:{city:"Paris"}};
+  function probeBody() {
+    return buildFieldBatchRequest([probeField],probeDigest,{});
+  }
+  function validProbe(rows) {
+    return Array.isArray(rows) && rows.length === 1 &&
+      Boolean(validateFieldResult(probeField,rows[0],probeDigest));
+  }
+
   class AiError extends Error {}
   async function callGemini({
     enabled = true,
@@ -349,6 +364,7 @@
     signal,
     fetchImpl,
     timeoutMs = 20000,
+    retry = true,
     backoffMs = 500
   }) {
     if (!enabled || !apiKey) throw new AiError("Enable AI and enter your API key.");
@@ -378,13 +394,13 @@
             throw new AiError("Gemini returned an invalid response.");
           }
         }
-        if (!attempt && (res.status === 429 || res.status >= 500)) {
+        if (retry && !attempt && (res.status === 429 || res.status >= 500)) {
           await new Promise((resolve) => setTimeout(resolve, backoffMs));
           continue;
         }
         throw new AiError(
           {
-            400: "Bad request.",
+            400: "Bad request. Gemini rejected the request. Check that this model supports the JSON response schema.",
             401: "Invalid key.",
             403: "Invalid key or access denied.",
             404: "Unknown model.",
@@ -406,6 +422,7 @@
     buildFieldBatchRequest,
     buildAnswerRequest,
     callGemini,
+    probeBody, validProbe,
     validateFieldResult,
     validateDraft,
     fields,
