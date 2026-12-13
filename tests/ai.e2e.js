@@ -40,6 +40,8 @@ async function run() {
         email: "ada@example.org",
         city: "London"
       });
+      p.preferences.willingToRelocate = "Yes";
+      p.experience = Array.from({length:5}, () => ({current:true}));
       p.preferences.discoverySource = "LinkedIn";
       p.projects = [{ title: "Atlas" }];
       await storage.saveProfiles([p]);
@@ -72,6 +74,11 @@ async function run() {
       })) {
         assert.equal(await page.inputValue("#" + id), value, id);
       }
+      for (let i=0;i<3;i++) {
+        assert.ok(await page.isChecked("#styledYes"+i));
+        assert.ok(await page.isChecked("#styledCheck"+i));
+      }
+      assert.equal(await page.isChecked("#trapCheck"),false);
       assert.equal(await page.getAttribute("#conviction", "data-autofill-highlight"), "missed");
       assert.equal(await page.locator("#eventLog").evaluate((el) => el.textContent.includes("ALERT")), false);
     };

@@ -131,7 +131,7 @@
           }
           const st = window.getComputedStyle(cur);
           if (
-            st.opacity === "0" || st.display === "none" ||
+            st.display === "none" ||
             st.visibility === "hidden" ||
             st.visibility === "collapse"
           ) {
@@ -149,40 +149,17 @@
       const ownStyle = window.getComputedStyle(el);
       const rect = el.getBoundingClientRect();
 
-      if (allowSrOnlyControl) {
-        // Styled radios/checkboxes may hide the native box while keeping its wrapping/for label visible
-        if (rect.width > 1 && rect.height > 1 && ownStyle.opacity !== "0") {
-          return true;
-        }
+      const clipped = /^rect\(0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\)$/.test(ownStyle.clip);
+      if (ownStyle.opacity === "0" || clipped || rect.width <= 1 || rect.height <= 1) {
+        if (!allowSrOnlyControl || !el.matches("input[type=radio],input[type=checkbox]")) return false;
         const label = findAssociatedLabelElement(el);
-        if (label && label !== el) {
-          const lRect = label.getBoundingClientRect();
-          const lStyle = window.getComputedStyle(label);
-          if (
-            lRect.width > 2 &&
-            lRect.height > 2 &&
-            lStyle.display !== "none" &&
-            lStyle.visibility !== "hidden"
-          ) {
-            return true;
-          }
-        }
-        return false;
+        return Boolean(label && label.control === el && isElementVisible(label) && !unsafeClick(label));
       }
-
-      if (rect.width <= 1 && rect.height <= 1) return false;
       if (rect.right < -200 || rect.left <= -5000) return false;
 
       if (
         (ownStyle.position === "absolute" || ownStyle.position === "fixed") &&
         (parseFloat(ownStyle.left) <= -5000 || parseFloat(ownStyle.top) <= -5000)
-      ) {
-        return false;
-      }
-
-      if (
-        parseFloat(ownStyle.opacity) === 0 &&
-        (ownStyle.pointerEvents === "none" || el.getAttribute("tabindex") === "-1")
       ) {
         return false;
       }
@@ -821,7 +798,7 @@
     if (!best || !best.option?.el) return false;
 
     const target = best.option.el;
-    if (!isElementVisible(target) || unsafeClick(target)) return false;
+    if (!isElementVisible(target, true) || unsafeClick(target)) return false;
     try {
       if (entry.kind === "aria-radiogroup") {
         target.click();
@@ -858,6 +835,7 @@
   }
 
   function fillCheckboxElement(el, value) {
+    if (!isElementVisible(el,true) || unsafeClick(el)) return false;
     const desired = parseBooleanChoice(value);
     if (desired === null) return false;
     if (Boolean(el.checked) !== desired) {
@@ -957,8 +935,7 @@
   }
 
   function unsafeClick(el) {
-    return el.closest('a,button:not([type="button"]),input[type="submit"],input[type="image"]') ||
-      /^(submit|next|continue|apply now)\b/i.test((el.getAttribute("aria-label") || el.textContent || "").trim());
+    return Boolean(el.closest('a[href],button:not([type="button"]):not([type="reset"]),input[type="submit"],input[type="image"]'));
   }
 
   async function fillCustomCombobox(entry, value) {
@@ -1095,7 +1072,7 @@
   function safeEntry(entry) {
     const {el,descriptor:d} = entry;
     if (el.matches("input,textarea,select") && (el.disabled || el.readOnly || (el.tagName === "INPUT" && el.type !== d.type))) return false;
-    return !ai.blocked({...d,hasValue:false}) && isElementVisible(el) &&
+    return !ai.blocked({...d,hasValue:false}) && isElementVisible(el, true) &&
       !el.closest('[aria-hidden="true"],[inert]') && !el.matches('button[type=submit],button:not([type]),input[type=submit]') &&
       (!entry.innerInput || !ai.blocked(buildQuickDescriptorForElement(entry.innerInput)));
   }
@@ -1112,7 +1089,7 @@
     }
     if (d.options) {
       d.options = d.options.map(o => ({...o,disabled:o.disabled ||
-        (o.el && !isElementVisible(o.el)) || (entry.kind === "select" && !o.value)}));
+        (o.el && !isElementVisible(o.el,true)) || (entry.kind === "select" && !o.value)}));
     }
     const field = ai.fields([d])[0];
     if (!field || (d.options && !field.options.length)) return;
