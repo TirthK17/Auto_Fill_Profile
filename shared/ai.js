@@ -46,37 +46,31 @@
   }
 
   function context(d) {
-    return [
-      d.label,
-      d.labelText,
-      d.name,
-      d.id,
-      d.ariaLabel,
-      d.ariaLabelledByText,
-      d.placeholder,
-      d.sectionHeading,
-      d.sectionHeadingText,
-      d.parentText,
-      d.autocomplete,
-      d.dataAttributesText
-    ]
-      .join(" ")
-      .replace(/([a-z])([A-Z])/g, "$1 $2")
-      .replace(/[_-]/g, " ");
+    return matcher.normalizeText([d.label, d.labelText, d.name, d.id, d.ariaLabel,
+      d.ariaLabelledByText, d.placeholder, ...(d.options || []).map(o => o.text)].join(" "));
   }
+
+  const sensitive = [
+    /\b(criminal|crime|crimes|conviction|convictions|convicted|felony|felonies|misdemeanor|arrested|offen[cs]es?|background checks?|sanctions)\b/,
+    /\b(disability|disabilities|disabled|veterans?|military|gender|sex|sexual orientation|race|racial|ethnicity|ethnic|religion|religious|eeo|eeoc|equal opportunity survey|self identification|demographics?|national origin|protected status)\b/,
+    /\b(visas?|immigration|citizen|citizenship|nationality|sponsorship|sponsor|authori[sz](?:ed|ation)|right to work|work permit|eligible to work|legally|work eligibility|legal declaration)\b/,
+    /\b(declare|declaration|certify|attest|attestation|i (confirm|acknowledge|agree|hereby|swear|consent))\b/
+  ];
   function review(d) {
-    return /\b(crim\w*|convict\w*|felon\w*|misdemeanor|arrest\w*|offen[cs]es?|disab\w*|veteran\w*|military|gender\w*|sex\w*|race|racial|ethnic\w*|religio\w*|eeo\w*|equal opportunity|self identif\w*|demographic\w*|visa\w*|immigration|citizen\w*|sponsor\w*|authori[sz]\w*|right to work|work permit|eligible to work|legally?|declar\w*|certify|attest\w*|i (confirm|acknowledge|agree)|background check|protected status|national origin|sexual orientation|able to work legally|sponsorship|work eligibility|i hereby|i attest|i swear|i consent|bonded|sanctions)\b/i.test(
-      context(d)
-    );
+    const own = context(d);
+    if (sensitive.some(pattern => pattern.test(own))) return true;
+    const surrounding = matcher.normalizeText([d.sectionHeading, d.sectionHeadingText, d.parentText].join(" "));
+    if (!/\b(eeo|equal opportunity survey|voluntary self identification|criminal|declaration)\b/.test(surrounding)) return false;
+    const labelText = [d.label, d.labelText, d.ariaLabel, d.ariaLabelledByText, d.placeholder].join(" ").trim();
+    return !labelText || !matcher.scoreDescriptor({labelText}).key;
   }
   function needsReview(match) {
     return match.action !== "fill" && !match.desc.hasValue && review(match.desc);
   }
   function blocked(d) {
     return (
-      matcher.isIgnoredDescriptor({ ...d, labelText: d.labelText || d.label }).ignored ||
-      matcher.isIgnoredDescriptor({ type: d.type, labelText: context(d) }).ignored ||
-      (d.options || []).some(o => matcher.isIgnoredDescriptor({labelText:o.text}).ignored) ||
+      matcher.isIgnoredDescriptor({ type: d.type, autocomplete: d.autocomplete, labelText: context(d),
+        parentText: d.type === "checkbox" ? d.parentText : "" }).ignored ||
       review(d) ||
       d.hidden || d.isHidden || d.isHoneypot ||
       d.hasValue ||
@@ -84,6 +78,9 @@
         context(d)
       )
     );
+  }
+  function safeContext(text, length) {
+    return blocked({ label: text }) ? "" : clean(text, length);
   }
   function fields(ds) {
     return ds
@@ -103,8 +100,8 @@
         label: clean(d.label || d.labelText || d.ariaLabelledByText, 500),
         ariaLabel: clean(d.ariaLabel),
         placeholder: clean(d.placeholder),
-        sectionHeading: clean(d.sectionHeading || d.sectionHeadingText),
-        parentText: clean(d.parentText, 160),
+        sectionHeading: safeContext(d.sectionHeading || d.sectionHeadingText, 256),
+        parentText: safeContext(d.parentText, 160),
         isRequired: Boolean(d.isRequired),
         options: (d.options || [])
           .slice(0, 200)

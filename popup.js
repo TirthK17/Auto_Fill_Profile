@@ -116,7 +116,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const unsure = Number(summary.unsure || 0);
     const missed = Number(summary.missed || 0);
 
-    summaryHeadline.textContent = `Filled ${filled}${summary.aiEnabled ? `, AI-assisted ${summary.aiAssisted || 0}` : ""}, Unsure ${unsure}, Missed ${missed}`;
+    summaryHeadline.textContent = `Filled ${filled}${summary.aiEnabled ? `, AI-assisted ${summary.aiAssisted || 0}` : ""}, Unsure ${unsure}, Missed ${missed}, ${summary.skippedSafety || 0} skipped by safety rules`;
     pillFilled.textContent = `Filled ${filled}`;
     pillUnsure.textContent = `Unsure ${unsure}`;
     pillMissed.textContent = `Missed ${missed}`;
@@ -247,7 +247,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         showBanner(res?.error || "Could not fill fields on this page.", "error");
       } else {
         renderSummary(res);
-        if (!res.aiAssisted && res.filled === 0 && res.unsure === 0 && res.missed === 0) {
+        if (!res.skippedSafety && !res.aiAssisted && res.filled === 0 && res.unsure === 0 && res.missed === 0) {
           showBanner("No matching empty fields found. Check your profile details in Options.", "info");
         }
       }

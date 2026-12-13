@@ -89,6 +89,7 @@ async function run() {
     };
     const baseline = await fill();
     assert.ok(baseline.ok);
+    assert.ok(baseline.skippedSafety >= 6);
     await check();
     assert.equal(outbound.length, 0);
     assert.equal(await page.inputValue("#discovery"), "");
@@ -229,6 +230,7 @@ async function run() {
       { timeout: 3000 }
     );
     assert.ok((await popup.textContent(".brand-title")).includes("AI on"));
+    assert.match(await popup.textContent("#summaryHeadline"),/skipped by safety rules/);
     await popup.close();
     await options.evaluate(() => globalThis.AutofillStorage.saveAiConfig({ autoDraftOnFill: true }));
     await page.reload();

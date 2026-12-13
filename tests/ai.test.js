@@ -51,6 +51,19 @@ test("local profile values are eligible while AI and unmapped attestations stay 
   assert.deepEqual(matches.map(ai.needsReview),[false,false,false,true]);
   assert.deepEqual(ai.fields(ds),[]);
 });
+test("AI sensitivity uses own words and narrowly scoped survey context", () => {
+  for (const label of ["Email","First name","Visakhapatnam office preference","City","Phone","Notice period"]) {
+    assert.ok(!ai.blocked({label,parentText:"Equal opportunity employer. Terms and conditions"}),label);
+  }
+  for (const label of ["Gender","Veteran status","Convicted of a crime","Disability","Religion","Visa sponsorship","I attest","Background check"]) {
+    assert.ok(ai.blocked({label}),label);
+    assert.ok(ai.blocked({label:"Choose",options:[{text:label}]}),label);
+  }
+  for (const sectionHeading of ["EEO","Equal opportunity survey","Voluntary self-identification","Criminal history","Declaration"]) {
+    assert.ok(ai.blocked({label:"Please choose",sectionHeading}));
+    assert.ok(!ai.blocked({label:"Email",sectionHeading}));
+  }
+});
 test("minimal digest, ignored and review-only fields never sent or filled", () => {
   assert.doesNotMatch(JSON.stringify(body), /secret/);
   assert.equal(ai.buildProfileDigest(profile, { includeDob: true }).personal.dob, "secret");

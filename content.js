@@ -384,6 +384,7 @@
     const seenElements = new WeakSet();
     const entries = [];
     const fileInputs = [];
+    let skippedHidden = 0;
 
     for (const el of allNodes) {
       if (seenElements.has(el)) continue;
@@ -402,6 +403,7 @@
       // Group native radios by form + name
       if (tag === "input" && (el.type || "").toLowerCase() === "radio") {
         if (el.disabled || !isElementVisible(el, true)) {
+          if (!el.disabled) skippedHidden++;
           seenElements.add(el);
           continue;
         }
@@ -516,6 +518,7 @@
 
       // Native input, textarea, select
       if (tag === "input" || tag === "textarea" || tag === "select") {
+        if (["password","hidden"].includes(el.type)) skippedHidden++;
         const inputType = tag === "input" ? (el.type || "text").toLowerCase() : tag;
         if (
           tag === "input" &&
@@ -532,6 +535,7 @@
         }
         const allowSrOnly = inputType === "checkbox";
         if (!isElementVisible(el, allowSrOnly)) {
+          skippedHidden++;
           seenElements.add(el);
           continue;
         }
@@ -695,7 +699,7 @@
       }
     }
 
-    return { entries, fileInputs };
+    return { entries, fileInputs, skippedHidden };
   }
 
   function dispatchKeyAndInputEvents(el, valueStr) {
@@ -1162,12 +1166,13 @@
 
   function summaryText(res) {
     return "Filled "+res.filled+(res.aiEnabled ? ", AI-assisted "+(res.aiAssisted || 0) : "")+
-      ", Unsure "+res.unsure+", Missed "+res.missed;
+      ", Unsure "+res.unsure+", Missed "+res.missed+", "+(res.skippedSafety || 0)+" skipped by safety rules";
   }
 
   async function fillMatchedEntries(entries, profile, settings, processedSet, run) {
     const {config,requestId} = run;
     let aiAssisted = 0;
+    let skippedSafety = 0;
     const descriptors = entries.map((e) => e.descriptor);
     const matches = globalThis.AutofillMatcher.matchFields(descriptors, profile, settings);
 
@@ -1183,13 +1188,15 @@
       if (processedSet && processedSet.has(entry.el)) continue;
 
       if (ai.needsReview(m)) {
+        skippedSafety++;
         missed++;
         missedLabels.push(getFriendlyMissedLabel(entry.descriptor)+" (needs your review)");
         highlightElement(entry.el,"missed");
         processedSet.add(entry.el);
         continue;
       }
-      if (!safeEntry(entry)) {
+      if (!safeEntry(entry) || (config.enabled && !m.key && !entry.descriptor.hasValue && ai.blocked(entry.descriptor))) {
+        skippedSafety++;
         processedSet.add(entry.el);
         continue;
       }
@@ -1269,7 +1276,7 @@
         run.calls++;
         const response = await sendMessageAsync({action:"AI_FILL_FIELDS",requestId,job,
           fields:batch.map(b => b.field)}).catch(() => null);
-        if (requestId !== lastHandledRequestId) return {filled,aiAssisted,unsure,missed,missedLabels};
+        if (requestId !== lastHandledRequestId) return {filled,aiAssisted,skippedSafety,unsure,missed,missedLabels};
         if (response?.error) showShadowToast(response.error);
         const fresh = new Map(scanPageFields().entries.map(e => [e.el,e]));
         for (const {el,field} of batch) {
@@ -1308,7 +1315,7 @@
         }
       }
     }
-    return { filled, aiAssisted, unsure, missed, missedLabels };
+    return { filled, aiAssisted, skippedSafety, unsure, missed, missedLabels };
   }
 
   function startDynamicObserver(profile, settings, processedSet, run) {
@@ -1339,7 +1346,7 @@
           if (!newEntries.length) return;
           const delta = await fillMatchedEntries(newEntries, profile, settings, processedSet, run);
           if (run.config.enabled && lastSummary && run.requestId === lastHandledRequestId) {
-            for (const k of ["filled","aiAssisted","unsure","missed"]) lastSummary[k] += delta[k];
+            for (const k of ["filled","aiAssisted","skippedSafety","unsure","missed"]) lastSummary[k] += delta[k];
             lastSummary.missedLabels.push(...delta.missedLabels);
             if (delta.aiAssisted) showShadowToast(summaryText(lastSummary));
           }
@@ -1408,7 +1415,7 @@
       const settings = data.settings;
 
       clearAllHighlights();
-      const { entries, fileInputs } = scanPageFields();
+      const { entries, fileInputs, skippedHidden = 0 } = scanPageFields();
       const processedSet = new WeakSet();
 
       const run = {config:await globalThis.AutofillStorage.getAiConfig().catch(() => ({enabled:false})),requestId,calls:0};
@@ -1426,6 +1433,7 @@
         filled: res.filled,
         aiEnabled:run.config.enabled,
         aiAssisted:res.aiAssisted,
+        skippedSafety:res.skippedSafety + skippedHidden + fileInputs.length,
         unsure: res.unsure,
         missed: res.missed,
         missedLabels: res.missedLabels,
