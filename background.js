@@ -1,6 +1,9 @@
 (() => {
   "use strict";
 
+  if (typeof importScripts === "function") importScripts("shared/storage.js","shared/matcher.js","shared/ai.js");
+  const ai = globalThis.AutofillAI;
+  const storage = globalThis.AutofillStorage;
   const api = globalThis.browser ?? globalThis.chrome;
   const isBrowserNamespace =
     typeof globalThis.browser !== "undefined" && api === globalThis.browser;
@@ -179,7 +182,7 @@
     if (missingFrameIds.length > 0) {
       await callAsync(api.scripting, "executeScript", {
         target: { tabId, frameIds: missingFrameIds },
-        files: ["shared/storage.js", "shared/matcher.js", "content.js"]
+        files: ["shared/storage.js", "shared/matcher.js", "shared/ai.js", "content.js"]
       });
     }
 
@@ -675,8 +678,136 @@
     });
   }
 
+  async function hash(value) {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    const buffer = await crypto.subtle.digest("SHA-256",bytes);
+    return Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2,"0")).join("");
+  }
+
+  // Reserve attempts across frames and tabs, including retries and connection tests.
+  async function reserveAttempt(requestId, config) {
+    await navigator.locks.request("ai-usage", async () => {
+      const latest = await storage.getAiConfig();
+      if (!latest.enabled || JSON.stringify(config) !== JSON.stringify(latest) ||
+          !await api.permissions.contains(ai.permission)) throw new ai.AiError("Check AI settings and permission.");
+      const {aiUsage} = await api.storage.local.get("aiUsage");
+      const date = storage.todayLocal();
+      const usage = aiUsage?.date === date ? aiUsage : {date,count:0,fills:{}};
+      if (usage.count >= config.dailyCap) throw new ai.AiError("Daily request limit reached.");
+      if (requestId) {
+        if ((usage.fills[requestId] || 0) >= 3) throw new ai.AiError("Fill request limit reached.");
+        usage.fills[requestId] = (usage.fills[requestId] || 0) + 1;
+      }
+      usage.count++;
+      await api.storage.local.set({aiUsage:usage});
+    });
+  }
+
+  async function aiState() {
+    const data = await storage.getAllData();
+    const profile = data.profiles.find(p => p.id === data.settings.activeProfileId) || data.profiles[0];
+    const config = await storage.getAiConfig();
+    const digest = ai.buildProfileDigest(profile,{...config,savedAnswers:data.answers});
+    return {config,digest,version:await hash([profile,digest,config.model])};
+  }
+
+  async function fieldPlan(fields,state,job) {
+    const {config,digest,version} = state;
+    const ds = ai.fields(fields).slice(0,config.maxFieldsPerRequest);
+    const {aiCache = {}} = await api.storage.local.get("aiCache");
+    const results = [], pending = [];
+    const keys = new Map();
+    for (const d of ds) {
+      const key = await hash([version,d.label,d.options,d.type,d.kind,d.ariaLabel,d.placeholder,d.sectionHeading,d.parentText]);
+      keys.set(d.id,key);
+      const hit = aiCache[key];
+      const cached = hit && Date.now()-hit.time < config.cacheTtlDays*86400000 &&
+        ai.validateFieldResult(d,{...hit.result,id:d.id},digest);
+      if (cached) results.push(cached);
+      else pending.push(d);
+    }
+    return {results,pending,keys,body:pending.length ? ai.buildFieldBatchRequest(pending,digest,job) : null};
+  }
+
+  async function handleAi(message,sender) {
+    const {action,job,question,requestId} = message;
+    const state = await aiState();
+    const {config,digest,version} = state;
+    if (action === "AI_PREVIEW") {
+      if (!sender.url?.startsWith(api.runtime.getURL("options.html"))) return {ok:false};
+      const frames = await ensureContentScripts(message.tabId);
+      const bodies = [];
+      for (const frame of frames) {
+        const page = await sendToFrame(message.tabId,frame,{action:"CS_AI_PREVIEW"});
+        const plan = await fieldPlan(page.fields,state,page.job);
+        if (plan.body) bodies.push(plan.body);
+        if (config.autoDraftOnFill && page.job.company && page.job.role) {
+          for (const q of page.questions) bodies.push(ai.buildAnswerRequest(q,digest,page.job));
+        }
+      }
+      return {ok:true,bodies:bodies.filter(Boolean).slice(0,3)};
+    }
+    if (!config.enabled || !config.apiKey) throw new ai.AiError("Enable AI and enter your API key.");
+    const generate = async body => {
+      const raw = await ai.callGemini({...config,body,fetchImpl:async (url,init) => {
+        await reserveAttempt(requestId,config);
+        return fetch(url,init);
+      }});
+      const latest = await aiState();
+      if (!latest.config.enabled || latest.version !== version) throw new ai.AiError("Profile or settings changed. Try again.");
+      return raw;
+    };
+    if (action === "AI_TEST_CONNECTION") {
+      const raw = await generate(ai.buildFieldBatchRequest([],{},{}));
+      return {ok:Array.isArray(raw)};
+    }
+    if (action === "AI_DRAFT_ANSWER") {
+      if (!job?.company || !job.role || !question?.label || (requestId && !config.autoDraftOnFill)) {
+        throw new ai.AiError("Enter company and role before drafting.");
+      }
+      const body = ai.buildAnswerRequest(question,digest,job,undefined,message.hint);
+      if (!body) return {ok:false};
+      const raw = await generate(body);
+      return {ok:true,answer:ai.validateDraft(raw,digest,question,job)};
+    }
+    const {results,pending,keys,body} = await fieldPlan(message.fields,state,job);
+    if (body) {
+      const rows = await generate(body);
+      const additions = {};
+      for (const d of pending) {
+        const matches = Array.isArray(rows) ? rows.filter(r => r?.id === d.id) : [];
+        const result = matches.length === 1 && ai.validateFieldResult(d,matches[0],digest);
+        if (result) {
+          results.push(result);
+          additions[keys.get(d.id)] = {time:Date.now(),result};
+        }
+      }
+      await navigator.locks.request("ai-cache", async () => {
+        const {aiCache} = await api.storage.local.get("aiCache");
+        const entries = Object.entries({...aiCache,...additions})
+          .filter(([,v]) => Date.now()-v.time < config.cacheTtlDays*86400000)
+          .sort((a,b) => b[1].time-a[1].time).slice(0,500);
+        await api.storage.local.set({aiCache:Object.fromEntries(entries)});
+      });
+    }
+    return {ok:true,results};
+  }
+
+  api.storage?.onChanged?.addListener((changes,area) => {
+    if (area === "local" && (changes.profiles || changes.answers)) {
+      api.storage.local.remove("aiCache").catch(() => {});
+    }
+  });
+
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || typeof message !== "object") return false;
+
+    if (["AI_FILL_FIELDS","AI_DRAFT_ANSWER","AI_TEST_CONNECTION","AI_PREVIEW"].includes(message.action)) {
+      handleAi(message,sender).then(sendResponse).catch(error => sendResponse({
+        ok:false,error:error instanceof ai.AiError ? error.message : "AI unavailable. Check your settings."
+      }));
+      return true;
+    }
 
     if (message.action === "BG_FRAME_STARTED") {
       const collector = fallbackCollectors.get(message.requestId);

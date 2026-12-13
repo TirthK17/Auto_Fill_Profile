@@ -91,7 +91,7 @@
   function buildAnswerRequest(question,digest,ctx,savedAnswers,userHint) {
     const d = typeof question === "string" ? {label:question} : question;
     if (blocked(d)) return null;
-    return request("Draft a specific first person answer grounded ONLY in the digest. No fabricated employers, projects or numbers. No placeholders like [Company], markdown or HTML. Respect word and character limits. Use hint for emphasis only. Return null answer and empty sources if unsupported. List profile paths supporting the answer in sources.",
+    return request("Draft a specific first person answer grounded ONLY in the digest. No fabricated employers, projects or numbers. No placeholders like [Company], markdown or HTML. Respect word and character limits. Use hint for emphasis only. Return null answer and empty sources if unsupported. List exact leaf profile paths supporting the answer in sources. Use verbatim profile phrases joined only by simple first-person connective language, e.g. I worked on X using Y. Use only names and numbers from those sources.",
       {profile:{...digest,savedAnswers:savedAnswers ? examples(savedAnswers) : digest.savedAnswers},
         job:job(ctx),question:clean(d.label,800),maxChars:d.maxChars,maxWords:d.maxWords,hint:clean(userHint)},
       object({answer:nullable("STRING"),sources:{type:"ARRAY",items:string}}),0.6);
@@ -134,6 +134,21 @@
     return r;
   }
 
+  function validateDraft(raw,digest,q,job) {
+    const text = raw?.answer;
+    if (typeof text !== "string" || !text.trim() || text.length > Math.min(q.maxChars ?? 4000,4000) ||
+        text.trim().split(/\s+/).length > (q.maxWords ?? Infinity) ||
+        /[<>{}\[\]*#\x60]|https?:|@/i.test(text) || !Array.isArray(raw.sources) || !raw.sources.length) return null;
+    const facts = raw.sources.map(path => fact(digest,path));
+    if (!facts.every(s => typeof s === "string" && s.trim()) ||
+        !facts.some(s => text.toLowerCase().includes(s.toLowerCase()))) return null;
+    // Restrict new vocabulary to connective prose. Hints and tone examples are not evidence.
+    const words = s => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    const allowed = new Set(words([...facts,job.company,job.role,
+      "I me my am a an the at and or in to as for on of by with from this that it is was have has been using used worked work project skills experience include includes built developed proud about because where which through would like apply applying role interested excited bring"].join(" ")));
+    return words(text).every(w => allowed.has(w)) ? text.trim() : null;
+  }
+
   class AiError extends Error {}
   async function callGemini({enabled=true,apiKey,model,body,signal,fetchImpl,timeoutMs=20000,backoffMs=500}) {
     if (!enabled || !apiKey) throw new AiError("Enable AI and enter your API key.");
@@ -171,7 +186,7 @@
     }
   }
   const exported = {buildProfileDigest,buildFieldBatchRequest,buildAnswerRequest,callGemini,
-    validateFieldResult,fields,blocked,review,permission,job,AiError,fact};
+    validateFieldResult,validateDraft,fields,blocked,review,permission,job,AiError,fact};
   globalThis.AutofillAI = exported;
   if (typeof module !== "undefined" && module.exports) module.exports = exported;
 })();
