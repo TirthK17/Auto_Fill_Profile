@@ -160,55 +160,13 @@
       0.2
     );
   }
-  // Allow the model to select, combine and order evidence without inventing relationships.
-  function draftSentences(p, job = {}) {
-    const sentences = new Map();
-    function add(text, ...paths) {
-      if (paths.every((path) => fact(p, path))) sentences.set(text, paths);
-    }
-    for (const [i, project] of (p.projects || []).entries()) {
-      const path = "projects[" + i + "].";
-      add("I worked on " + project.title + ".", path + "title");
-      add(
-        "I worked on " + project.title + " using " + project.techStack + ".",
-        path + "title",
-        path + "techStack"
-      );
-      add("I am proud of my project " + project.title + ".", path + "title");
-    }
-    for (const [i, item] of (p.experience || []).entries()) {
-      const path = "experience[" + i + "].";
-      add("I worked at " + item.company + ".", path + "company");
-      add("I worked as " + item.role + " at " + item.company + ".", path + "role", path + "company");
-    }
-    for (const [i, item] of (p.education || []).entries()) {
-      const path = "education[" + i + "].";
-      add("I studied " + item.branch + " at " + item.college + ".", path + "branch", path + "college");
-    }
-    for (const [i, skill] of (p.skills || []).entries()) {
-      add("My skills include " + skill + ".", "skills[" + i + "]");
-      if (job.role && job.company && !blocked({ label: job.role + " " + job.company }))
-        add(
-          "I would bring my " + skill + " skills to the " + job.role + " role at " + job.company + ".",
-          "skills[" + i + "]"
-        );
-    }
-    for (const group of ["projects", "experience"]) {
-      for (const [i, item] of (p[group] || []).entries()) {
-        if (item.description) add(item.description, group + "[" + i + "].description");
-      }
-    }
-    return sentences;
-  }
-
   function buildAnswerRequest(question, digest, ctx, savedAnswers, userHint) {
     const d = typeof question === "string" ? { label: question } : question;
     if (blocked(d)) return null;
     return request(
-      "Draft a specific first person answer grounded ONLY in the digest. No fabricated employers, projects or numbers. No placeholders like [Company], markdown or HTML. Respect word and character limits. Use hint for emphasis only. Return null answer and empty sources if unsupported. List exact leaf profile paths supporting the answer in sources. Compose the answer by selecting and ordering relevant allowedSentences verbatim, separated by spaces. Include all their source paths. Start with a first-person sentence.",
+      "Draft a specific first person answer grounded ONLY in the digest. No fabricated employers, projects or numbers. No placeholders like [Company], markdown or HTML. Respect word and character limits. Use hint for emphasis only. Return null answer and empty sources if unsupported. List exact leaf profile paths supporting the answer in sources. Write natural first-person prose. Use only supported names, technologies, numbers and contact details. Never treat a prospective employer as a past employer.",
       {
         profile: { ...digest, savedAnswers: savedAnswers ? examples(savedAnswers) : digest.savedAnswers },
-        allowedSentences: Object.fromEntries(draftSentences(digest, job(ctx))),
         job: job(ctx),
         question: clean(d.label, 800),
         maxChars: d.maxChars,
@@ -313,36 +271,49 @@
     return r;
   }
 
-  function validateDraft(raw, digest, q, job) {
-    const text = raw?.answer;
-    if (
-      typeof text !== "string" ||
-      !text.trim() ||
-      text.length > Math.min(q.maxChars ?? 4000, 4000) ||
-      text.trim().split(/\s+/).length > (q.maxWords ?? Infinity) ||
-      /[<>{}\[\]*#\x60]|https?:|@/i.test(text) ||
-      !Array.isArray(raw.sources) ||
-      !raw.sources.length
-    )
-      return null;
-    let remaining = text.trim();
-    if (!/^(I|My)\b/i.test(remaining)) return null;
-    const allowed = draftSentences(digest, job);
-    const used = new Set();
-    while (remaining) {
-      const sentence = Array.from(allowed.keys()).find(
-        (s) => remaining === s || remaining.startsWith(s + " ")
-      );
-      if (!sentence) return null;
-      for (const path of allowed.get(sentence)) used.add(path);
-      allowed.delete(sentence);
-      remaining = remaining.slice(sentence.length).trim();
+  // Only values can support claims. Keys, style examples and the question cannot.
+  function evidenceValues(obj) {
+    if (obj && typeof obj === "object") {
+      return Object.entries(obj).flatMap(([key, value]) => key === "savedAnswers" ? [] : evidenceValues(value));
     }
-    if (/project/i.test(q.label) && !Array.from(used).some((path) => path.startsWith("projects[")))
-      return null;
-    return raw.sources.length === used.size && Array.from(used).every((path) => raw.sources.includes(path))
-      ? text.trim()
-      : null;
+    return typeof obj === "string" || typeof obj === "number" ? [String(obj)] : [];
+  }
+  const contact = /https?:\/\/[^\s<>"']+|[\w.+-]+@[\w.-]+\.\w+/gi;
+  const tokens = /[\p{L}\d]+(?:[.][\p{L}\d]+)*(?:\+\+|#)?%?/gu;
+  const tech = /^(?:python|javascript|typescript|java|c#|c\+\+|node(?:\.js)?|react(?:\.js)?|vue|angular|swift|kotlin|rust|golang|ruby|php|sql|mysql|postgres(?:ql)?|mongodb|redis|aws|azure|gcp|docker|kubernetes|kafka|tensorflow|pytorch|django|flask|html|css|linux|git|graphql|terraform|scala|spring|flutter|django|rails|firebase|next\.js|express)$/i;
+  const sentenceWords = /^(?:I|My|The|A|An|In|At|For|As|This|That|It|Through|Using|With|While|When|During|On|By|Working|One|What|After|Before|To|From|These|We|Our|Building|You|Here|See)$/;
+
+  function validateDraft(raw, digest, q, job = {}, hint = "") {
+    const text = raw?.answer?.trim?.();
+    if (!text || blocked(q) || !/\b(?:I|my|me|mine)\b/i.test(text) ||
+        text.length > Math.min(q.maxChars ?? 4000, 4000) ||
+        text.split(/\s+/).length > (q.maxWords ?? Infinity) ||
+        /<[^>]+>|[{}\[\]]|\x60|~~~|\*\*|__|^#{1,6}\s|^\s*[-*]\s|\*\S[^*\n]*\*/m.test(text) ||
+        !Array.isArray(raw.sources) || !raw.sources.length) return null;
+    const facts = raw.sources.map(path => fact(digest, path));
+    if (facts.some(value => !evidenceValues(value).some(s => s.trim()))) return null;
+    if (/project/i.test(q.label) && !raw.sources.some(path => path.startsWith("projects["))) return null;
+
+    const evidence = evidenceValues([digest, job.company, job.role, clean(hint)]).join("\n");
+    const stripEnd = s => s.replace(/[.,;:!?)]*$/, "");
+    const contacts = new Set((evidence.match(contact) || []).map(stripEnd));
+    for (const match of text.match(contact) || []) {
+      if (!contacts.has(stripEnd(match))) return null;
+    }
+    // A project or a hiring company is not evidence of past employment.
+    for (const m of text.matchAll(/\b(?:worked|interned|employed|working)\s+(?:at|for|by)\s+([^,;.!?\n]+)/gi)) {
+      if (!digest.experience?.some(e => e.company && m[1].toLowerCase().startsWith(e.company.toLowerCase()))) return null;
+    }
+    const known = new Set((evidence.replace(contact, " ").match(tokens) || []).map(t => t.toLowerCase()));
+    const plain = text.replace(contact, " ");
+    for (const {0:word, index} of plain.matchAll(tokens)) {
+      if (known.has(word.toLowerCase()) || word === "I" || word === "My") continue;
+      const before = plain.slice(0, index);
+      if (sentenceWords.test(word) && (!before.trim() || /[.!?]\s*$/.test(before))) continue;
+      if (/[\p{Lu}\d#+]/u.test(word) || tech.test(word) ||
+          (word === "go" && /(?:using|used|in|with)\s+$/i.test(before))) return null;
+    }
+    return text;
   }
 
   const probeField = {id:"probe",type:"text",label:"City"};

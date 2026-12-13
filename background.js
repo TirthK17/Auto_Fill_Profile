@@ -774,7 +774,7 @@
       const body = ai.buildAnswerRequest(question,digest,job,undefined,message.hint);
       if (!body) return {ok:false};
       const raw = await generate(body);
-      return {ok:true,answer:ai.validateDraft(raw,digest,question,ai.job(job))};
+      return {ok:true,answer:ai.validateDraft(raw,digest,question,ai.job(job),message.hint)};
     }
     const {results,pending,keys,body} = await fieldPlan(message.fields,state,job);
     if (body) {
