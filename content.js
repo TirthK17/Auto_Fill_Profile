@@ -1150,6 +1150,25 @@
     return batch;
   }
 
+  function questionFor(entry) {
+    if (!entry || !safeEntry(entry) || entry.descriptor.hasValue ||
+        !globalThis.AutofillMatcher.isOpenQuestionDescriptor(entry.descriptor)) return null;
+    const d = entry.descriptor;
+    const label = (d.labelText || d.ariaLabel || d.ariaLabelledByText || d.placeholder || d.parentText).slice(0,800);
+    if (!label) return null;
+    const q = {label};
+    if (entry.el.maxLength >= 0) q.maxChars = entry.el.maxLength;
+    for (const m of label.matchAll(/(\d+)\s*[- ]?\s*(words?|char(?:acter)?s?)\b/gi)) {
+      const key = /^w/i.test(m[2]) ? "maxWords" : "maxChars";
+      q[key] = Math.min(q[key] ?? Infinity, Number(m[1]));
+    }
+    return q;
+  }
+
+  function currentQuestion(el) {
+    return questionFor(scanPageFields().entries.find(e => e.el === el));
+  }
+
   function summaryText(res) {
     return "Filled "+res.filled+(res.aiEnabled ? ", AI-assisted "+(res.aiAssisted || 0) : "")+
       ", Unsure "+res.unsure+", Missed "+res.missed;
@@ -1272,6 +1291,27 @@
           } else if (!fresh.get(el)?.descriptor.hasValue && fresh.has(el)) {
             highlightElement(el,"missed");
           }
+        }
+      }
+      if (config.autoDraftOnFill) {
+        for (const entry of entries) {
+          const question = questionFor(entry);
+          if (!question) continue;
+          const {el} = entry;
+          if (job.company && job.role && run.calls < 3) {
+            run.calls++;
+            const response = await sendMessageAsync({action:"AI_DRAFT_ANSWER",job,question,requestId}).catch(() => null);
+            if (JSON.stringify(currentQuestion(el)) !== JSON.stringify(question)) continue;
+            if (response?.answer) {
+              insertTextIntoTarget(el,response.answer);
+              markAi(el);
+              aiAssisted++;
+              continue;
+            }
+          }
+          highlightElement(el,"missed");
+          missed++;
+          missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
         }
       }
     }
@@ -1517,7 +1557,7 @@
     uiHost.style.cssText =
       "position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;";
 
-    uiShadow = uiHost.attachShadow({ mode: "open" });
+    uiShadow = uiHost.attachShadow({ mode: "closed" });
 
     const style = document.createElement("style");
     style.textContent = `
@@ -1586,6 +1626,10 @@
         box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
         overflow: hidden;
       }
+      .af-draft { padding: 8px 12px; display: grid; gap: 6px; flex-shrink: 0; }
+      .af-draft input,.af-draft textarea { width: 100%; border: 1px solid #ccd5df; padding: 6px; border-radius: 6px; }
+      .af-draft button { background:#154b87; border:none; color:white; border-radius:6px; padding:6px; cursor:pointer; margin-right:4px; }
+      .af-draft button:disabled { opacity:.5; }
       .af-picker .af-pill-close { color: #46515f; }
       @media (prefers-reduced-motion: reduce) {
         .af-pill:hover, .af-pill { transition: none; transform: none; }
@@ -1690,6 +1734,73 @@
     scheduleHighlightAutoClear();
   }
 
+  function addDraftControls(picker,target,company,role) {
+    const panel = document.createElement("div");
+    panel.className = "af-draft";
+    const hint = document.createElement("input");
+    hint.placeholder = "Optional hint, e.g. mention my Go project";
+    hint.maxLength = 256;
+    const preview = document.createElement("textarea");
+    preview.setAttribute("aria-label","Editable draft");
+    preview.rows = 4;
+    const status = document.createElement("small");
+    status.setAttribute("role","status");
+    const actions = document.createElement("div");
+    const button = text => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = text;
+      actions.append(btn);
+      return btn;
+    };
+    const draft = button("? Draft with AI");
+    const insert = button("Insert");
+    const cancel = button("Cancel");
+    insert.hidden = cancel.hidden = preview.hidden = true;
+    let question;
+    draft.onclick = async () => {
+      const job = {...pageJob(),company:company.value.trim(),role:role.value.trim()};
+      if (!job.company || !job.role) {
+        status.textContent = "Enter the company and role above.";
+        return;
+      }
+      question = currentQuestion(target);
+      if (!question) {
+        status.textContent = "Choose an empty, eligible question.";
+        return;
+      }
+      status.textContent = "Drafting?";
+      draft.disabled = insert.hidden = preview.hidden = true;
+      cancel.hidden = false;
+      const result = await sendMessageAsync({action:"AI_DRAFT_ANSWER",question,job:ai.job(job),hint:hint.value})
+        .catch(() => null);
+      draft.disabled = false;
+      if (!result?.answer) {
+        status.textContent = result?.error || "No supported answer. Review your profile.";
+        highlightElement(target,"missed");
+        return;
+      }
+      status.textContent = "Check every detail before inserting.";
+      draft.textContent = "Regenerate";
+      preview.value = result.answer;
+      insert.hidden = preview.hidden = false;
+    };
+    insert.onclick = () => {
+      if (!preview.value.trim() || preview.value.length > (question.maxChars ?? Infinity) ||
+          preview.value.trim().split(/\s+/).length > (question.maxWords ?? Infinity) ||
+          JSON.stringify(currentQuestion(target)) !== JSON.stringify(question)) {
+        status.textContent = "Check the limit and make sure the question is still empty.";
+        return;
+      }
+      insertTextIntoTarget(target,preview.value);
+      markAi(target);
+      removeAnswerPickerUi();
+    };
+    cancel.onclick = () => picker.remove();
+    panel.append(hint,preview,actions,status);
+    picker.append(panel);
+  }
+
   async function openAnswerPickerPopover(targetEl) {
     const shadow = ensureShadowUi();
     if (!shadow) return;
@@ -1744,6 +1855,10 @@
 
     ctxRow.append(companyInput, roleInput);
     picker.appendChild(ctxRow);
+    if ((await globalThis.AutofillStorage.getAiConfig()).enabled && currentQuestion(targetEl)) {
+      addDraftControls(picker,targetEl,companyInput,roleInput);
+      picker.style.overflowY = "auto";
+    }
 
     const list = document.createElement("div");
     list.className = "af-ans-list";
@@ -1931,7 +2046,7 @@
       const role = (target.getAttribute?.("role") || "").toLowerCase();
       if (tag === "textarea" || target.isContentEditable || role === "textbox") {
         const desc = buildQuickDescriptorForElement(target);
-        if (globalThis.AutofillMatcher.isOpenQuestionDescriptor(desc)) {
+        if (!ai.blocked(desc) && globalThis.AutofillMatcher.isOpenQuestionDescriptor(desc)) {
           showAnswerTriggerForTarget(target);
           return;
         }
@@ -1969,7 +2084,7 @@
         const profile = data.profiles.find(p => p.id === data.settings.activeProfileId) || data.profiles[0];
         const {entries} = scanPageFields();
         const matches = globalThis.AutofillMatcher.matchFields(entries.map(e => e.descriptor),profile,data.settings);
-        sendResponse({job:pageJob(),fields:candidates(entries,matches,100).map(b => b.field),questions:[]});
+        sendResponse({job:pageJob(),fields:candidates(entries,matches,100).map(b => b.field),questions:entries.map(questionFor).filter(Boolean)});
       }).catch(() => sendResponse(null));
       return true;
     }
