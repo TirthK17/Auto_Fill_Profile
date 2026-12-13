@@ -186,7 +186,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   try {
-    if ((await globalThis.AutofillStorage.getAiConfig()).enabled) document.querySelector(".brand-title").append(" ? AI on");
+    if ((await globalThis.AutofillStorage.getAiConfig()).enabled) document.querySelector(".brand-title").append(" \u00b7 AI on");
     const tabs = await callAsync(api.tabs, "query", { active: true, currentWindow: true });
     activeTab = Array.isArray(tabs) ? tabs[0] || null : null;
     logDate.value = globalThis.AutofillStorage.todayLocal();

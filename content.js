@@ -821,6 +821,7 @@
     if (!best || !best.option?.el) return false;
 
     const target = best.option.el;
+    if (!isElementVisible(target) || unsafeClick(target)) return false;
     try {
       if (entry.kind === "aria-radiogroup") {
         target.click();
@@ -955,7 +956,13 @@
     });
   }
 
+  function unsafeClick(el) {
+    return el.closest('a,button:not([type="button"]),input[type="submit"],input[type="image"]') ||
+      /^(submit|next|continue|apply now)\b/i.test((el.getAttribute("aria-label") || el.textContent || "").trim());
+  }
+
   async function fillCustomCombobox(entry, value) {
+    if (unsafeClick(entry.el)) return false;
     const trigger = entry.el;
     try {
       trigger.focus?.({ preventScroll: true });
@@ -979,6 +986,7 @@
 
       if (best && best.option?.el) {
         const optEl = best.option.el;
+        if (unsafeClick(optEl)) return false;
         optEl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
         optEl.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
         optEl.click?.();
@@ -1086,6 +1094,7 @@
 
   function safeEntry(entry) {
     const {el,descriptor:d} = entry;
+    if (el.matches("input,textarea,select") && (el.disabled || el.readOnly || (el.tagName === "INPUT" && el.type !== d.type))) return false;
     return !ai.blocked({...d,hasValue:false}) && isElementVisible(el) &&
       !el.closest('[aria-hidden="true"],[inert]') && !el.matches('button[type=submit],button:not([type]),input[type=submit]') &&
       (!entry.innerInput || !ai.blocked(buildQuickDescriptorForElement(entry.innerInput)));
@@ -1094,6 +1103,8 @@
   function describe(entry,id) {
     if (!entry || !safeEntry(entry) || entry.descriptor.hasValue) return;
     const d = {...entry.descriptor,kind:entry.kind,id};
+    if (entry.el.matches("input,textarea") && entry.el.type !== "checkbox" && entry.el.value) return;
+    if (entry.el.matches("select") && !isSelectUnfilled(entry.el)) return;
     if (entry.kind === "custom-combobox") {
       const el = entry.el;
       const list = getRootNodeSafe(el).getElementById(el.getAttribute("aria-controls") || el.getAttribute("aria-owns"));
@@ -1122,8 +1133,7 @@
       if (!field.options.some(o => o.index === index)) return false;
       if (kind === "select") return fillSelectElement(el,null,index);
       const target = current.options[index].el;
-      if (!target || target.closest("a,button:not([type=button]),input[type=submit]") ||
-          /^(submit|next|continue)$/i.test(target.textContent.trim())) return false;
+      if (!target || unsafeClick(target)) return false;
       if (kind === "custom-combobox") {
         target.click();
         return true;
@@ -1151,7 +1161,7 @@
   }
 
   function questionFor(entry) {
-    if (!entry || !safeEntry(entry) || entry.descriptor.hasValue ||
+    if (!entry || !safeEntry(entry) || entry.descriptor.hasValue || entry.el.value ||
         !globalThis.AutofillMatcher.isOpenQuestionDescriptor(entry.descriptor)) return null;
     const d = entry.descriptor;
     const label = (d.labelText || d.ariaLabel || d.ariaLabelledByText || d.placeholder || d.parentText).slice(0,800);
@@ -1270,7 +1280,7 @@
       }
     }
 
-    if (config.enabled && run.calls < 3) {
+    if (config.enabled && run.calls < 3 && requestId === lastHandledRequestId) {
       const batch = candidates(entries,matches,config.maxFieldsPerRequest);
       const job = pageJob();
       entries.forEach(e => processedSet.add(e.el));
@@ -1278,6 +1288,8 @@
         run.calls++;
         const response = await sendMessageAsync({action:"AI_FILL_FIELDS",requestId,job,
           fields:batch.map(b => b.field)}).catch(() => null);
+        if (requestId !== lastHandledRequestId) return {filled,aiAssisted,unsure,missed,missedLabels};
+        if (response?.error) showShadowToast(response.error);
         const fresh = new Map(scanPageFields().entries.map(e => [e.el,e]));
         for (const {el,field} of batch) {
           const result = response?.results?.find(r => r.id === field.id);
@@ -1301,7 +1313,7 @@
           if (job.company && job.role && run.calls < 3) {
             run.calls++;
             const response = await sendMessageAsync({action:"AI_DRAFT_ANSWER",job,question,requestId}).catch(() => null);
-            if (JSON.stringify(currentQuestion(el)) !== JSON.stringify(question)) continue;
+            if (requestId !== lastHandledRequestId || JSON.stringify(currentQuestion(el)) !== JSON.stringify(question)) continue;
             if (response?.answer) {
               insertTextIntoTarget(el,response.answer);
               markAi(el);
@@ -1334,6 +1346,32 @@
     let debounceTimer = null;
     let running = false;
 
+    const scheduleScan = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(async () => {
+        if (run.requestId !== lastHandledRequestId) return;
+        if (running) return scheduleScan();
+        running = true;
+        try {
+          const { entries } = scanPageFields();
+          const newEntries = entries.filter((e) => !processedSet.has(e.el));
+          if (!newEntries.length) return;
+          const delta = await fillMatchedEntries(newEntries, profile, settings, processedSet, run);
+          if (run.config.enabled && lastSummary && run.requestId === lastHandledRequestId) {
+            for (const k of ["filled","aiAssisted","unsure","missed"]) lastSummary[k] += delta[k];
+            lastSummary.missedLabels.push(...delta.missedLabels);
+            if (delta.aiAssisted) showShadowToast(summaryText(lastSummary));
+          }
+          if (delta.aiAssisted || (settings.highlightFields && (delta.filled || delta.unsure || delta.missed))) {
+            scheduleHighlightAutoClear();
+          }
+        } catch {
+          console.warn(LOG_PREFIX, "Dynamic observer fill failed.");
+        } finally {
+          running = false;
+        }
+      }, 260);
+    };
     dynamicObserver = new MutationObserver((mutations) => {
       const hasAddedElements = mutations.some(
         (m) =>
@@ -1342,40 +1380,11 @@
             (node) => node.nodeType === 1 && !isUiOwned(node)
           )
       );
-      if (!hasAddedElements) return;
-
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(async () => {
-        if (running) return;
-        running = true;
-        try {
-          const { entries } = scanPageFields();
-          const newEntries = entries.filter((e) => !processedSet.has(e.el));
-          if (newEntries.length > 0) {
-            const delta = await fillMatchedEntries(
-              newEntries,
-              profile,
-              settings,
-              processedSet, run
-            );
-            if (run.config.enabled && lastSummary && run.requestId === lastHandledRequestId) {
-              for (const k of ["filled","aiAssisted","unsure","missed"]) lastSummary[k] += delta[k];
-              lastSummary.missedLabels.push(...delta.missedLabels);
-              if (delta.aiAssisted) showShadowToast(summaryText(lastSummary));
-            }
-            if (settings.highlightFields && (delta.filled || delta.unsure || delta.missed)) {
-              scheduleHighlightAutoClear();
-            }
-          }
-        } catch (err) {
-          console.warn(LOG_PREFIX, "Dynamic observer fill error:", err?.message || err);
-        } finally {
-          running = false;
-        }
-      }, 260);
+      if (hasAddedElements) scheduleScan();
     });
 
     dynamicObserver.observe(rootTarget, { childList: true, subtree: true });
+    if (run.config.enabled) scheduleScan();
 
     dynamicObserverTimerId = setTimeout(() => {
       if (dynamicObserver) {
@@ -1421,10 +1430,10 @@
       const { entries, fileInputs } = scanPageFields();
       const processedSet = new WeakSet();
 
-      const run = {config:await globalThis.AutofillStorage.getAiConfig(),requestId,calls:0};
+      const run = {config:await globalThis.AutofillStorage.getAiConfig().catch(() => ({enabled:false})),requestId,calls:0};
       const res = await fillMatchedEntries(entries, profile, settings, processedSet, run);
 
-      if (settings.highlightFields && (res.filled || res.unsure || res.missed)) {
+      if (res.aiAssisted || (settings.highlightFields && (res.filled || res.unsure || res.missed))) {
         scheduleHighlightAutoClear();
       }
 
@@ -1722,7 +1731,7 @@
   }
 
   function insertTextIntoTarget(target, text) {
-    if (!target || !target.isConnected) return;
+    if (!target || !target.isConnected || !isElementVisible(target) || ai.blocked(buildQuickDescriptorForElement(target))) return;
     if (target.isContentEditable) {
       target.focus?.({ preventScroll: true });
       target.textContent = text;
@@ -1753,7 +1762,7 @@
       actions.append(btn);
       return btn;
     };
-    const draft = button("? Draft with AI");
+    const draft = button("\u2728 Draft with AI");
     const insert = button("Insert");
     const cancel = button("Cancel");
     insert.hidden = cancel.hidden = preview.hidden = true;
@@ -1769,7 +1778,7 @@
         status.textContent = "Choose an empty, eligible question.";
         return;
       }
-      status.textContent = "Drafting?";
+      status.textContent = "Drafting...";
       draft.disabled = insert.hidden = preview.hidden = true;
       cancel.hidden = false;
       const result = await sendMessageAsync({action:"AI_DRAFT_ANSWER",question,job:ai.job(job),hint:hint.value})
@@ -1934,6 +1943,7 @@
     const labelText = getLabelText(el);
     const parentText = getParentText(el);
     return {
+      autocomplete: el.getAttribute?.("autocomplete") || "",
       tagName: el.tagName?.toLowerCase() || "",
       type: (el.type || "").toLowerCase(),
       role: (el.getAttribute?.("role") || "").toLowerCase(),

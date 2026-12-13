@@ -28,6 +28,7 @@
       <button type="button" role="tab" class="tab-btn" data-tab="answers" aria-selected="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H10l-6 4V5a2 2 0 0 1 2-2ZM8 8h8M8 13h5"/></svg>Saved Answers</button>
       <button type="button" role="tab" class="tab-btn" data-tab="tracker" aria-selected="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h18v14H3ZM8 7V3h8v4M3 12q9 4 18 0M12 13v3"/></svg>Application Tracker</button>
       <button type="button" role="tab" class="tab-btn" data-tab="settings" aria-selected="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM17 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z"/></svg>Settings &amp; Backup</button>
+      <button type="button" role="tab" class="tab-btn" data-tab="ai" aria-selected="false">AI</button>
     </nav>
     </aside>
 
@@ -255,6 +256,10 @@
               </datalist>
             </div>
             <div class="field">
+              <label for="discoverySource">How did you hear about this job?</label>
+              <input id="discoverySource" type="text" class="input" placeholder="Leave empty if it varies">
+            </div>
+            <div class="field">
               <label for="prefLocation">Preferred Location</label>
               <input id="prefLocation" type="text" class="input" placeholder="e.g. Bengaluru, Remote">
             </div>
@@ -358,6 +363,46 @@
       </section>
     </section>
 
+    <section id="tab-ai" class="tab-panel" role="tabpanel">
+      <h2 class="page-title">Gemini assistance</h2>
+      <section class="card section-card">
+        <label class="switch-label"><input type="checkbox" id="enabled"><strong>Enable AI</strong></label>
+        <p>Field labels, choices, job context, page origin and path, saved answers and selected profile data are sent to Google's Gemini API. Check your free-text entries for private details. Review yellow fields before submitting.</p>
+        <p>Your API key is stored unencrypted in this browser profile. Use a restricted key. Free-tier data handling differs from paid-tier handling. Check <a target="_blank" rel="noreferrer" href="https://ai.google.dev/gemini-api/terms">Google's current terms</a>.</p>
+        <div class="grid-2">
+          <label>API key<input class="input" id="apiKey" type="password" autocomplete="off" spellcheck="false"></label>
+          <label>Model<input class="input" id="model" list="aiModels" spellcheck="false"></label>
+          <datalist id="aiModels"><option value="gemini-2.5-flash"><option value="gemini-2.5-pro"></datalist>
+        </div>
+        <button class="btn btn-secondary" id="showKey">Show key</button>
+        <button class="btn btn-secondary" id="clearKey">Clear key</button>
+        <button class="btn btn-primary" id="testAi">Test Connection</button>
+        <p role="status" id="aiStatus"></p>
+        <p id="usage"></p>
+      </section>
+      <section class="card section-card">
+        <h2>Additional details to share</h2>
+        <div class="grid-2">
+          <label class="switch-label"><input type="checkbox" id="includeDob">Date of birth</label>
+          <label class="switch-label"><input type="checkbox" id="includeAddress">Street address</label>
+          <label class="switch-label"><input type="checkbox" id="includePincode">Pincode</label>
+          <label class="switch-label"><input type="checkbox" id="includeNationality">Nationality</label>
+          <label class="switch-label"><input type="checkbox" id="includeAcademicScores">10th and 12th percentages</label>
+          <label class="switch-label"><input type="checkbox" id="includeAltPhone">Alternate phone</label>
+        </div>
+        <div class="setting-row"><label class="switch-label"><input type="checkbox" id="autoDraftOnFill">Insert supported drafts during Fill without a preview</label></div>
+        <div class="grid-3">
+          <label>Fields per batch<input class="input" id="maxFieldsPerRequest" type="number" min="1" max="100"></label>
+          <label>Cache days<input class="input" id="cacheTtlDays" type="number" min="1" max="365"></label>
+          <label>Daily cap<input class="input" id="dailyCap" type="number" min="1" max="200"></label>
+        </div>
+        <button class="btn btn-secondary" id="clearCache">Clear AI cache</button>
+        <button class="btn btn-secondary" id="previewAi">Preview what will be sent</button>
+        <p>Preview uses the most recently visited form tab in this window. Cached matches are omitted. No request is made.</p>
+        <pre id="aiPreview" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+      </section>
+    </section>
+
     <!-- SETTINGS & BACKUP TAB -->
     <section id="tab-settings" class="tab-panel" role="tabpanel">
       <h2 class="page-title">Settings &amp; backup</h2>
@@ -413,7 +458,7 @@
 
         <section class="card section-card">
           <h2>Import &amp; Export (JSON)</h2>
-          <p class="panel-desc">All data lives locally in your browser's <code>storage.local</code>. Export backups regularly or transfer across browsers.</p>
+          <p class="panel-desc">Your data is stored in this browser's <code>storage.local</code>. Export backups regularly or transfer across browsers.</p>
           <div class="mt-12">
             <button type="button" id="exportJsonBtn" class="btn btn-primary">Export All Data (JSON)</button>
           </div>
@@ -438,6 +483,9 @@
   </div>
 
   <script src="shared/storage.js"></script>
+  <script src="shared/matcher.js"></script>
+  <script src="shared/ai.js"></script>
+  <script src="options-ai.js"></script>
   <script type="module" src="options.js"></script>
 </body>
 </html>

@@ -82,6 +82,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const prefExpectedCtc = document.getElementById("prefExpectedCtc");
   const prefRelocate = document.getElementById("prefRelocate");
   const prefWorkAuth = document.getElementById("prefWorkAuth");
+  const discoverySource = document.getElementById("discoverySource");
   const prefLocation = document.getElementById("prefLocation");
 
   const errEmail = document.getElementById("errEmail");
@@ -573,6 +574,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     prefExpectedCtc.value = profile.preferences.expectedCTC || "";
     prefRelocate.value = profile.preferences.willingToRelocate || "";
     prefWorkAuth.value = profile.preferences.workAuthorization || "";
+    discoverySource.value = profile.preferences.discoverySource || "";
     prefLocation.value = profile.preferences.preferredLocation || "";
 
     renderEducationList(profile);
@@ -623,6 +625,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     profile.preferences.expectedCTC = prefExpectedCtc.value;
     profile.preferences.willingToRelocate = prefRelocate.value;
     profile.preferences.workAuthorization = prefWorkAuth.value;
+    profile.preferences.discoverySource = discoverySource.value;
     profile.preferences.preferredLocation = prefLocation.value;
 
     return profile;
@@ -667,7 +670,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     pDob, pGender, pNationality, pAddress, pCity, pState, pCountry, pPincode,
     pTenth, pTwelfth, pLinkedin, pGithub, pPortfolio, pLeetcode, pTwitter,
     pResumeUrl, prefNotice, prefCurrentCtc, prefExpectedCtc, prefRelocate,
-    prefWorkAuth, prefLocation
+    prefWorkAuth, prefLocation, discoverySource
   ].forEach((el) => {
     el.addEventListener("input", scheduleProfileSave);
     el.addEventListener("change", scheduleProfileSave);
@@ -1284,7 +1287,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderTracker();
 
     const hashTab = location.hash.replace("#", "").trim();
-    if (["profiles", "answers", "tracker", "settings"].includes(hashTab)) {
+    if (["profiles", "answers", "tracker", "settings", "ai"].includes(hashTab)) {
       switchTab(hashTab);
     }
   } catch (err) {

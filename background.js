@@ -242,7 +242,7 @@
     }
   }
 
-  function createFallbackCollector(requestId) {
+  function createFallbackCollector(requestId, aiEnabled) {
     let settled = false;
     let idleTimer = null;
     let hardCapTimer = null;
@@ -272,7 +272,7 @@
 
     const promise = new Promise((resolve) => {
       resolveFn = resolve;
-      hardCapTimer = setTimeout(finish, 6000);
+      hardCapTimer = setTimeout(finish, aiEnabled ? 70000 : 6000);
     });
 
     const collector = {
@@ -331,7 +331,7 @@
         }
       }
     } else {
-      const collector = createFallbackCollector(requestId);
+      const collector = createFallbackCollector(requestId, (await storage?.getAiConfig())?.enabled);
       let broadcastErr = null;
       try {
         const firstRes = await sendToFrame(tab.id, null, { action: "CS_FILL_FORM", requestId });
@@ -428,7 +428,7 @@
     }
 
     try {
-      const frameIds = await ensureContentScripts(tab.id);
+      const frameIds = await ensureContentScripts(tab.id).catch(() => [0]);
       if (frameIds.length > 0) {
         const results = await Promise.allSettled(
           frameIds.map((fid) =>
@@ -739,7 +739,7 @@
     const {config,digest,version} = state;
     if (action === "AI_PREVIEW") {
       if (!sender.url?.startsWith(api.runtime.getURL("options.html"))) return {ok:false};
-      const frames = await ensureContentScripts(message.tabId);
+      const frames = await ensureContentScripts(message.tabId).catch(() => [0]);
       const bodies = [];
       for (const frame of frames) {
         const page = await sendToFrame(message.tabId,frame,{action:"CS_AI_PREVIEW"});
@@ -758,7 +758,7 @@
         return fetch(url,init);
       }});
       const latest = await aiState();
-      if (!latest.config.enabled || latest.version !== version) throw new ai.AiError("Profile or settings changed. Try again.");
+      if (JSON.stringify(latest.config) !== JSON.stringify(config) || latest.version !== version) throw new ai.AiError("Profile or settings changed. Try again.");
       return raw;
     };
     if (action === "AI_TEST_CONNECTION") {
@@ -772,7 +772,7 @@
       const body = ai.buildAnswerRequest(question,digest,job,undefined,message.hint);
       if (!body) return {ok:false};
       const raw = await generate(body);
-      return {ok:true,answer:ai.validateDraft(raw,digest,question,job)};
+      return {ok:true,answer:ai.validateDraft(raw,digest,question,ai.job(job))};
     }
     const {results,pending,keys,body} = await fieldPlan(message.fields,state,job);
     if (body) {
