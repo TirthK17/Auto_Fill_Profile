@@ -699,6 +699,14 @@
       }
     }
 
+    // Count every occurrence before filtering filled fields or dynamic additions.
+    const counts = new Map();
+    for (const entry of entries) {
+      const d = entry.descriptor;
+      const key = JSON.stringify([d.sectionHeadingText,d.labelText || d.ariaLabelledByText || d.ariaLabel || d.placeholder]);
+      entry.occurrence = counts.get(key) || 0;
+      counts.set(key,entry.occurrence+1);
+    }
     return { entries, fileInputs, skippedHidden };
   }
 
@@ -1102,6 +1110,7 @@
     }
     const field = ai.fields([d])[0];
     if (!field || (d.options && !field.options.length)) return;
+    field.occurrence = entry.occurrence;
     return {field,options:d.options};
   }
 
@@ -1136,13 +1145,16 @@
     return fillNativeTextOrTextarea(el,value);
   }
 
-  function candidates(entries,matches,limit) {
+  function candidates(entries,matches,limit,unavailable = []) {
     const batch = [];
     for (let i=0; i<entries.length && batch.length<limit; i++) {
       const m = matches[i];
       if (m.key != null || !["unmatched","missed","no_profile_value"].includes(m.action)) continue;
       const desc = describe(entries[i],"f"+i);
       if (desc) batch.push({el:entries[i].el,field:desc.field});
+      else if (entries[i].kind === "custom-combobox" && safeEntry(entries[i]) && !ai.blocked(entries[i].descriptor)) {
+        unavailable.push(entries[i]);
+      }
     }
     return batch;
   }
@@ -1168,13 +1180,15 @@
 
   function summaryText(res) {
     return "Filled "+res.filled+(res.aiEnabled ? ", AI-assisted "+(res.aiAssisted || 0) : "")+
-      ", Unsure "+res.unsure+", Missed "+res.missed+", "+(res.skippedSafety || 0)+" skipped by safety rules";
+      ", Unsure "+res.unsure+", Missed "+res.missed+", "+(res.skippedSafety || 0)+" skipped by safety rules"+
+      (res.aiSkippedOptions ? ", "+res.aiSkippedOptions+" AI skipped (options not visible)" : "");
   }
 
   async function fillMatchedEntries(entries, profile, settings, processedSet, run) {
     const {config,requestId} = run;
     let aiAssisted = 0;
     let skippedSafety = 0;
+    let aiSkippedOptions = 0;
     const descriptors = entries.map((e) => e.descriptor);
     const matches = globalThis.AutofillMatcher.matchFields(descriptors, profile, settings);
 
@@ -1271,14 +1285,16 @@
     }
 
     if (config.enabled && run.calls < 3 && requestId === lastHandledRequestId) {
-      const batch = candidates(entries,matches,config.maxFieldsPerRequest);
+      const unavailable = [];
+      const batch = candidates(entries,matches,config.maxFieldsPerRequest,unavailable);
+      aiSkippedOptions = unavailable.length;
       const job = pageJob();
       entries.forEach(e => processedSet.add(e.el));
       if (batch.length) {
         run.calls++;
         const response = await sendMessageAsync({action:"AI_FILL_FIELDS",requestId,job,
           fields:batch.map(b => b.field)}).catch(() => null);
-        if (requestId !== lastHandledRequestId) return {filled,aiAssisted,skippedSafety,unsure,missed,missedLabels};
+        if (requestId !== lastHandledRequestId) return {filled,aiAssisted,aiSkippedOptions,skippedSafety,unsure,missed,missedLabels};
         if (response?.error) showShadowToast(response.error);
         const fresh = new Map(scanPageFields().entries.map(e => [e.el,e]));
         for (const {el,field} of batch) {
@@ -1317,7 +1333,7 @@
         }
       }
     }
-    return { filled, aiAssisted, skippedSafety, unsure, missed, missedLabels };
+    return { filled, aiAssisted, aiSkippedOptions, skippedSafety, unsure, missed, missedLabels };
   }
 
   function startDynamicObserver(profile, settings, processedSet, run) {
@@ -1348,7 +1364,7 @@
           if (!newEntries.length) return;
           const delta = await fillMatchedEntries(newEntries, profile, settings, processedSet, run);
           if (run.config.enabled && lastSummary && run.requestId === lastHandledRequestId) {
-            for (const k of ["filled","aiAssisted","skippedSafety","unsure","missed"]) lastSummary[k] += delta[k];
+            for (const k of ["filled","aiAssisted","aiSkippedOptions","skippedSafety","unsure","missed"]) lastSummary[k] += delta[k];
             lastSummary.missedLabels.push(...delta.missedLabels);
             if (delta.aiAssisted) showShadowToast(summaryText(lastSummary));
           }
@@ -1431,6 +1447,7 @@
         filled: res.filled,
         aiEnabled:run.config.enabled,
         aiAssisted:res.aiAssisted,
+        aiSkippedOptions:res.aiSkippedOptions,
         skippedSafety:res.skippedSafety + skippedHidden + fileInputs.length,
         unsure: res.unsure,
         missed: res.missed,

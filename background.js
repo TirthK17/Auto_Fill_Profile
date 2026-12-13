@@ -286,7 +286,8 @@
       if (settled) return;
       if (idleTimer) clearTimeout(idleTimer);
       if (resultsMap.size === 0) return;
-      if (startedFrames.size > 0 && finishedFrames.size < startedFrames.size) {
+      if (startedFrames.size) {
+        if ([...startedFrames].every(key => finishedFrames.has(key))) finish();
         return;
       }
       idleTimer = setTimeout(finish, 1500);
@@ -301,9 +302,12 @@
       promise,
       finishNow: finish,
       hasResults: () => resultsMap.size > 0 || startedFrames.size > 0,
-      addStarted(frameKey) {
+      frameIds: new Set([0]),
+      addStarted(frameKey, frameId) {
         if (settled || !frameKey) return;
+        if (Number.isInteger(frameId)) this.frameIds.add(frameId);
         startedFrames.add(frameKey);
+        scheduleIdleCheck();
       },
       addResult(res, senderFrameId) {
         if (settled || !res || !res.ok) return;
@@ -375,6 +379,7 @@
       }
 
       frameResponses = await collector.promise;
+      frameIds = [...collector.frameIds];
     }
 
     const summary = {
@@ -391,6 +396,7 @@
     const missedSet = new Set();
     for (const r of frameResponses) {
       summary.aiEnabled ||= Boolean(r.aiEnabled);
+      summary.aiSkippedOptions = (summary.aiSkippedOptions || 0) + Number(r.aiSkippedOptions || 0);
       summary.skippedSafety = (summary.skippedSafety || 0) + Number(r.skippedSafety || 0);
       summary.aiAssisted = (summary.aiAssisted || 0) + Number(r.aiAssisted || 0);
       summary.filled += Number(r.filled || 0);
@@ -410,6 +416,8 @@
       }
     }
 
+    // Remember only numeric frame IDs so a reopened popup can query already-injected frames.
+    await api.storage?.session?.set({["fillFrames:"+tab.id]:frameIds}).catch(() => {});
     await updateBadge(tab.id, summary);
     return summary;
   }
@@ -451,7 +459,11 @@
     }
 
     try {
-      const frameIds = await ensureContentScripts(tab.id).catch(() => [0]);
+      let frameIds = await ensureContentScripts(tab.id).catch(() => []);
+      if (!frameIds.length) {
+        const key = "fillFrames:"+tab.id;
+        frameIds = (await api.storage?.session?.get(key))?.[key] || [0];
+      }
       if (frameIds.length > 0) {
         const results = await Promise.allSettled(
           frameIds.map((fid) =>
@@ -475,6 +487,7 @@
               mergedLastSummary = { ...val.lastSummary, missedLabels: [...(val.lastSummary.missedLabels || [])] };
             } else {
               mergedLastSummary.aiEnabled ||= Boolean(val.lastSummary.aiEnabled);
+              mergedLastSummary.aiSkippedOptions = (mergedLastSummary.aiSkippedOptions || 0) + Number(val.lastSummary.aiSkippedOptions || 0);
               mergedLastSummary.skippedSafety = (mergedLastSummary.skippedSafety || 0) + Number(val.lastSummary.skippedSafety || 0);
               mergedLastSummary.aiAssisted = (mergedLastSummary.aiAssisted || 0) + Number(val.lastSummary.aiAssisted || 0);
               mergedLastSummary.filled += Number(val.lastSummary.filled || 0);
@@ -713,7 +726,7 @@
   }
 
   // Reserve attempts across frames and tabs, including retries and connection tests.
-  async function reserveAttempt(requestId, config) {
+  async function reserveAttempt(requestId, config, firstAttempt) {
     await navigator.locks.request("ai-usage", async () => {
       const latest = await storage.getAiConfig();
       if (!latest.enabled || JSON.stringify(config) !== JSON.stringify(latest) ||
@@ -722,9 +735,14 @@
       const date = storage.todayLocal();
       const usage = aiUsage?.date === date ? aiUsage : {date,count:0,fills:{}};
       if (usage.count >= config.dailyCap) throw new ai.AiError("Daily request limit reached.");
-      if (requestId) {
-        if ((usage.fills[requestId] || 0) >= 3) throw new ai.AiError("Fill request limit reached.");
-        usage.fills[requestId] = (usage.fills[requestId] || 0) + 1;
+      const now = Date.now();
+      for (const [id,fill] of Object.entries(usage.fills)) {
+        if (!(fill.updated > now - 5 * 60000)) delete usage.fills[id];
+      }
+      if (requestId && firstAttempt) {
+        const count = usage.fills[requestId]?.count || 0;
+        if (count >= 3) throw new ai.AiError("Fill request limit reached.");
+        usage.fills[requestId] = {count:count+1,updated:now};
       }
       usage.count++;
       await api.storage.local.set({aiUsage:usage});
@@ -745,8 +763,13 @@
     const {aiCache = {}} = await api.storage.local.get("aiCache");
     const results = [], pending = [];
     const keys = new Map();
+    const positions = new Map(fields.map(d => [d.id,d.occurrence]));
+    const counts = new Map();
     for (const d of ds) {
-      const key = await hash([version,d.label,d.options,d.type,d.kind,d.ariaLabel,d.placeholder,d.sectionHeading,d.parentText]);
+      const group = JSON.stringify([d.sectionHeading,d.label || d.ariaLabel || d.placeholder]);
+      const occurrence = positions.get(d.id) ?? counts.get(group) ?? 0;
+      counts.set(group,occurrence+1);
+      const key = await hash([version,occurrence,d.label,d.options,d.type,d.kind,d.ariaLabel,d.placeholder,d.sectionHeading,d.parentText]);
       keys.set(d.id,key);
       const hit = aiCache[key];
       const cached = hit && Date.now()-hit.time < config.cacheTtlDays*86400000 &&
@@ -778,8 +801,10 @@
     }
     if (!config.enabled || !config.apiKey) throw new ai.AiError("Enable AI and enter your API key.");
     const generate = async body => {
+      let firstAttempt = true;
       const raw = await ai.callGemini({...config,body,fetchImpl:async (url,init) => {
-        await reserveAttempt(requestId,config);
+        await reserveAttempt(requestId,config,firstAttempt);
+        firstAttempt = false;
         return fetch(url,init);
       }});
       const latest = await aiState();
@@ -791,7 +816,8 @@
       return ai.validProbe(raw) ? {ok:true} : {ok:false,error:"Gemini returned an invalid mapping for the test field."};
     }
     if (action === "AI_DRAFT_ANSWER") {
-      if (!job?.company || !job.role || !question?.label || (requestId && !config.autoDraftOnFill)) {
+      if (requestId && !config.autoDraftOnFill) throw new ai.AiError("Auto-draft is turned off.");
+      if (!job?.company || !job.role || !question?.label) {
         throw new ai.AiError("Enter company and role before drafting.");
       }
       const body = ai.buildAnswerRequest(question,digest,job,undefined,message.hint);
@@ -848,7 +874,7 @@
         const frameKey =
           message.frameInstanceId ||
           (typeof sender?.frameId === "number" ? `fid_${sender.frameId}` : null);
-        collector.addStarted(frameKey);
+        collector.addStarted(frameKey, sender?.frameId);
       }
       return false;
     }

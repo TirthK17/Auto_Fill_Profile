@@ -184,6 +184,7 @@ async function run() {
       await sw.evaluate(async () => (await globalThis.chrome.storage.local.get("aiUsage")).aiUsage?.count)
     );
     assert.equal(summary.aiAssisted, 1);
+    assert.equal(summary.aiSkippedOptions,1);
     assert.equal(await page.inputValue("#discovery"), "LinkedIn");
     assert.equal(await page.getAttribute("#discovery", "data-autofill-source"), "ai");
     assert.equal(await page.getAttribute("#discovery", "data-autofill-highlight"), "unsure");
@@ -245,7 +246,7 @@ async function run() {
       { timeout: 3000 }
     );
     assert.ok((await popup.textContent(".brand-title")).includes("AI on"));
-    assert.match(await popup.textContent("#summaryHeadline"),/skipped by safety rules/);
+    assert.match(await popup.textContent("#summaryHeadline"),/Filled 20, AI-assisted 1.*skipped by safety rules.*AI skipped \(options not visible\)/);
     await popup.close();
     await options.evaluate(() => globalThis.AutofillStorage.saveAiConfig({ autoDraftOnFill: true }));
     await page.reload();

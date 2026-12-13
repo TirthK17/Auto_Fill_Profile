@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl }) {
+function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl, aiEnv }) {
   const runtimeListeners = [];
   let badgeText = "";
 
@@ -72,6 +72,22 @@ function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl }) {
     chrome: mockChrome,
     globalThis: null
   };
+  if (aiEnv) {
+    mockChrome.permissions = {contains: async()=>true};
+    mockChrome.storage = {local:{
+      get:async () => structuredClone(aiEnv.db),
+      set:async patch => Object.assign(aiEnv.db,structuredClone(patch))
+    }};
+    Object.assign(ctx, {
+      AutofillAI:require("../shared/ai"), TextEncoder, crypto:globalThis.crypto, fetch:aiEnv.fetch,
+      navigator:{locks:{request:(_,fn)=>fn()}},
+      AutofillStorage:{
+        migrateAiConfig:async()=>{}, todayLocal:()=>"today",
+        getAiConfig:async()=>({enabled:true,apiKey:"dummy",model:"test",dailyCap:10,maxFieldsPerRequest:25,cacheTtlDays:7}),
+        getAllData:async()=>({profiles:[{id:"p",personal:{city:"Paris",state:"Texas"}}],settings:{activeProfileId:"p"},answers:[]})
+      }
+    });
+  }
   ctx.globalThis = ctx;
 
   const code = fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8");
@@ -98,6 +114,49 @@ function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl }) {
     getBadgeText: () => badgeText
   };
 }
+
+it("counts logical calls across retries, prunes old fills, and separates repeated labels",async()=>{
+  let attempts=0;
+  const db={aiUsage:{date:"today",count:0,fills:{stale:3}}};
+  const bg=loadBackgroundWithMock({aiEnv:{db,fetch:async()=>{
+    if (++attempts===1) return {status:503};
+    const rows=["Paris","Texas"].map((text,i)=>({id:"f"+i,text,checked:null,optionIndex:null,confidence:.9,source:i?"personal.state":"personal.city"}));
+    return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:JSON.stringify(rows)}]}}]})};
+  }}});
+  const request = {action:"AI_FILL_FIELDS",requestId:"fill",fields:[0,1].map(i=>({id:"f"+i,label:"Region",type:"text"}))};
+  const send = msg => bg.dispatchRuntimeMessage(msg);
+  const first = await send(request);
+  assert.equal(first.ok,true);
+  const cached = await send(request);
+  assert.deepEqual(Array.from(cached.results,r=>r.text),["Paris","Texas"]);
+  assert.equal(attempts,2);
+  assert.equal(db.aiUsage.fills.stale,undefined);
+  for (let i=0;i<2;i++) assert.ok((await send({...request,fields:[{id:"unknown",label:"Q"+i}]})).ok);
+  assert.match((await send({...request,fields:[{id:"more",label:"More"}]})).error,/Fill request limit/);
+  assert.equal(db.aiUsage.count,4);
+});
+
+it("distinguishes disabled automatic drafting from missing job context",async()=>{
+  const bg=loadBackgroundWithMock({aiEnv:{db:{}}});
+  const result=await bg.dispatchRuntimeMessage({action:"AI_DRAFT_ANSWER",requestId:"fill",job:{company:"A",role:"B"},question:{label:"Why?"}});
+  assert.equal(result.error,"Auto-draft is turned off.");
+});
+
+it("waits for late frame starts and finishes as soon as all known frames respond",async()=>{
+  const bg=loadBackgroundWithMock({
+    executeScriptImpl:(_,cb)=>cb([]),
+    sendMessageImpl:(_,msg,opts,cb,listeners)=>{
+      const event=(action,id)=>listeners[0]({action,frameInstanceId:id,requestId:msg.requestId,ok:true,filled:1},{frameId:1},()=>{});
+      cb({ok:true,frameInstanceId:"a",filled:1});
+      setTimeout(()=>event("BG_FRAME_STARTED","b"),20);
+      setTimeout(()=>event("BG_FRAME_RESULT","b"),100);
+    }
+  });
+  const started=Date.now();
+  const result=await bg.dispatchRuntimeMessage({action:"BG_FILL_TAB",tabId:1});
+  assert.equal(result.filled,2);
+  assert.ok(Date.now()-started<1000);
+});
 
 describe("Task 4: background fillAllFrames summary aggregation", () => {
   it("aggregates summaries from all frames when scripting probe fails (fallback path)", async () => {

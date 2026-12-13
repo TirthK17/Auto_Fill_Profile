@@ -117,7 +117,7 @@ The API key is kept separately in `storage.local.aiSecret`. Older installations 
 - Requests contain the origin and path without query or fragment, company, role, heading, and eligible field metadata such as labels, nearby text, required status and options. Drafts include the question, available length limits and optional hint. No page HTML, uploads or full form values are requested.
 - The digest includes name, email, phone, city, state, country, education, experience, projects, skills, links, job preferences and saved answers as style examples. Date of birth, street address, pincode, nationality, alternate phone and 10th/12th percentages each require opt-in. Check descriptions, saved answers, URLs and free text for details you do not want shared. The switches apply to structured profile fields.
 - The local mapping cache contains validated values and expires after seven days by default. Changing the profile invalidates it. Drafts are never cached. AI settings, key, prompts, generated responses, cache and counters are excluded from JSON backups. Backups still contain your original profile and saved templates.
-- The default batch size is 25 fields. Each Fill allows up to three API attempts across frames, retries and dynamic updates. The local daily maximum is 200 requests, including connection tests and retries. You can reduce it in Options.
+- The default batch size is 25 fields. Each Fill allows up to three logical requests across frames and dynamic updates. A retry counts toward the daily limit only. The local daily maximum is 200 requests, including connection tests and retries. You can reduce it in Options.
 
 Turn off **Enable AI** to stop new requests and remove the permission. **Clear key** also disables AI and clears the mapping cache. Use **Clear AI cache** to discard mappings separately. Revoke a compromised key in AI Studio.
 
@@ -161,6 +161,8 @@ For a live schema check, set `GEMINI_API_KEY` in the process environment and opt
 ---
 
 ## Known Limitations
+
+- **Custom dropdowns** that load choices only after opening are reported as **AI skipped (options not visible)**. Choose manually. AI only selects from options visible during the scan.
 
 - **File Uploads (`<input type="file">`)**: Browser security prevents extensions from programmatically setting file paths on `<input type="file">`. The extension detects file inputs and shows an `"Upload resume manually"` reminder (with your saved Resume URL if provided).
 - **Closed Shadow DOM**: Only `open` Shadow DOMs can be inspected by content scripts (`element.shadowRoot` is `null` for `mode: "closed"` components).
