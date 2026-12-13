@@ -425,7 +425,9 @@
         if (seenRadioGroups.has(uniqueMarker)) continue;
         seenRadioGroups.add(uniqueMarker);
 
-        const parentText = getParentText(uniqueMarker);
+        const group = uniqueMarker.closest(".field, .form-group, [role='radiogroup'], fieldset");
+        const prompt = group?.querySelector(":scope > legend, :scope > label:not(:has(input))");
+        const parentText = cleanElementText(prompt) || getParentText(uniqueMarker);
         const sectionHeadingText = getSectionHeadingText(uniqueMarker);
         const ariaLabelledByText = getAriaLabelledByText(uniqueMarker);
         const options = targetRadios.map((r) => ({
@@ -437,7 +439,7 @@
 
         entries.push({
           kind: "radio-group",
-          el: uniqueMarker.closest("fieldset, [role='radiogroup']") || uniqueMarker.parentElement || uniqueMarker,
+          el: group || uniqueMarker.parentElement || uniqueMarker,
           radioElements: targetRadios,
           descriptor: {
             tagName: "input",
@@ -1069,16 +1071,18 @@
     return ai.job({...globalThis.AutofillMatcher.extractJobContext(document.title,url,heading),heading,url});
   }
 
+  const ignored = d => globalThis.AutofillMatcher.isIgnoredDescriptor(d).ignored;
+
   function safeEntry(entry) {
     const {el,descriptor:d} = entry;
     if (el.matches("input,textarea,select") && (el.disabled || el.readOnly || (el.tagName === "INPUT" && el.type !== d.type))) return false;
-    return !ai.blocked({...d,hasValue:false}) && isElementVisible(el, true) &&
+    return !ignored(d) && isElementVisible(el, true) &&
       !el.closest('[aria-hidden="true"],[inert]') && !el.matches('button[type=submit],button:not([type]),input[type=submit]') &&
-      (!entry.innerInput || !ai.blocked(buildQuickDescriptorForElement(entry.innerInput)));
+      (!entry.innerInput || !ignored(buildQuickDescriptorForElement(entry.innerInput)));
   }
 
   function describe(entry,id) {
-    if (!entry || !safeEntry(entry) || entry.descriptor.hasValue) return;
+    if (!entry || !safeEntry(entry) || ai.blocked(entry.descriptor)) return;
     const d = {...entry.descriptor,kind:entry.kind,id};
     if (entry.el.matches("input,textarea") && entry.el.type !== "checkbox" && entry.el.value) return;
     if (entry.el.matches("select") && !isSelectUnfilled(entry.el)) return;
@@ -1138,7 +1142,7 @@
   }
 
   function questionFor(entry) {
-    if (!entry || !safeEntry(entry) || entry.descriptor.hasValue || entry.el.value ||
+    if (!entry || !safeEntry(entry) || ai.blocked(entry.descriptor) || entry.el.value ||
         !globalThis.AutofillMatcher.isOpenQuestionDescriptor(entry.descriptor)) return null;
     const d = entry.descriptor;
     const label = (d.labelText || d.ariaLabel || d.ariaLabelledByText || d.placeholder || d.parentText).slice(0,800);
@@ -1178,7 +1182,7 @@
       if (!entry || !entry.el) continue;
       if (processedSet && processedSet.has(entry.el)) continue;
 
-      if (ai.review(entry.descriptor) && !entry.descriptor.hasValue) {
+      if (ai.needsReview(m)) {
         missed++;
         missedLabels.push(getFriendlyMissedLabel(entry.descriptor)+" (needs your review)");
         highlightElement(entry.el,"missed");
@@ -1467,7 +1471,7 @@
 
       const tag = target.tagName?.toLowerCase() || "";
       const type = (target.type || "").toLowerCase();
-      if (!isElementVisible(target) || ai.blocked({...buildQuickDescriptorForElement(target),autocomplete:target.autocomplete}) || ["password", "hidden", "file", "submit", "button"].includes(type)) {
+      if (!isElementVisible(target) || ignored(buildQuickDescriptorForElement(target)) || ["password", "hidden", "file", "submit", "button"].includes(type)) {
         return { ok: false, error: "Cannot autofill this input type." };
       }
 
@@ -1708,7 +1712,7 @@
   }
 
   function insertTextIntoTarget(target, text) {
-    if (!target || !target.isConnected || !isElementVisible(target) || ai.blocked(buildQuickDescriptorForElement(target))) return;
+    if (!target || !target.isConnected || !isElementVisible(target) || ignored(buildQuickDescriptorForElement(target))) return;
     if (target.isContentEditable) {
       target.focus?.({ preventScroll: true });
       target.textContent = text;
@@ -2033,7 +2037,7 @@
       const role = (target.getAttribute?.("role") || "").toLowerCase();
       if (tag === "textarea" || target.isContentEditable || role === "textbox") {
         const desc = buildQuickDescriptorForElement(target);
-        if (!ai.blocked(desc) && globalThis.AutofillMatcher.isOpenQuestionDescriptor(desc)) {
+        if (!ignored(desc) && globalThis.AutofillMatcher.isOpenQuestionDescriptor(desc)) {
           showAnswerTriggerForTarget(target);
           return;
         }

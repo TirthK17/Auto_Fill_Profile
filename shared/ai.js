@@ -69,6 +69,9 @@
       context(d)
     );
   }
+  function needsReview(match) {
+    return match.action !== "fill" && !match.desc.hasValue && review(match.desc);
+  }
   function blocked(d) {
     return (
       matcher.isIgnoredDescriptor({ ...d, labelText: d.labelText || d.label }).ignored ||
@@ -411,6 +414,7 @@
     fields,
     blocked,
     review,
+    needsReview,
     permission,
     job,
     AiError,

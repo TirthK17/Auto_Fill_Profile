@@ -40,6 +40,8 @@ async function run() {
         email: "ada@example.org",
         city: "London"
       });
+      p.personal.gender = "Female";
+      p.preferences.workAuthorization = "Authorized - No sponsorship needed";
       p.preferences.willingToRelocate = "Yes";
       p.experience = Array.from({length:5}, () => ({current:true}));
       p.preferences.discoverySource = "LinkedIn";
@@ -65,6 +67,8 @@ async function run() {
         email: "ada@example.org",
         city: "London",
         proud: "",
+        gender: "female",
+        auth: "Authorized - No sponsorship needed",
         conviction: "",
         pwd: "",
         otp_box: "",
@@ -78,6 +82,7 @@ async function run() {
         assert.ok(await page.isChecked("#styledYes"+i));
         assert.ok(await page.isChecked("#styledCheck"+i));
       }
+      assert.ok(await page.isChecked("#noSponsor"));
       assert.equal(await page.isChecked("#trapCheck"),false);
       assert.equal(await page.getAttribute("#conviction", "data-autofill-highlight"), "missed");
       assert.equal(await page.locator("#eventLog").evaluate((el) => el.textContent.includes("ALERT")), false);
@@ -121,7 +126,7 @@ async function run() {
       const data = JSON.parse(body.contents[0].parts[0].text.slice(11, -12));
       if (data.fields?.some((f) => f.label.includes("hear about us"))) discoveryRequests++;
       if (
-        /convicted|password|father.s name|credit card|otp verification|test-key/i.test(JSON.stringify(data))
+        /gender|work authorization|sponsorship|convicted|password|father.s name|credit card|otp verification|test-key/i.test(JSON.stringify(data))
       )
         unsafe = true;
       const result = data.fields

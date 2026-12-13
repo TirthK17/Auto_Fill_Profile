@@ -39,6 +39,18 @@ const field = {
 };
 const row = { id: "f0", value: null, optionIndex: 1, confidence: 0.9, source: "preferences.discoverySource" };
 const body = ai.buildFieldBatchRequest([field], digest, {});
+test("local profile values are eligible while AI and unmapped attestations stay separate", () => {
+  const matcher = require("../shared/matcher");
+  const p = storage.createEmptyProfile();
+  p.personal.gender = "Female";
+  p.preferences.workAuthorization = "Authorized - No sponsorship needed";
+  const ds = ["Gender","Work authorization","Do you require visa sponsorship?","Convicted of a crime?"]
+    .map(labelText => ({labelText,type:"text"}));
+  const matches = matcher.matchFields(ds,p);
+  assert.deepEqual(matches.slice(0,3).map(m=>m.value),["Female",p.preferences.workAuthorization,"No"]);
+  assert.deepEqual(matches.map(ai.needsReview),[false,false,false,true]);
+  assert.deepEqual(ai.fields(ds),[]);
+});
 test("minimal digest, ignored and review-only fields never sent or filled", () => {
   assert.doesNotMatch(JSON.stringify(body), /secret/);
   assert.equal(ai.buildProfileDigest(profile, { includeDob: true }).personal.dob, "secret");

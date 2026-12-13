@@ -99,7 +99,7 @@ Firefox 128 is the first release with [optional host permissions](https://github
 
 ## Privacy
 
-**No network requests unless you enable AI.** The extension has no telemetry, analytics or remote code. With AI off, matching and saved templates run locally. The same safety checks apply in both modes. Legal declarations, gender, disability, veteran status, work authorization and other sensitive attestations need manual review. The extension leaves them empty and marks them red. Never rely on field detection alone. Review the form before you submit it.
+**No network requests unless you enable AI.** The extension has no telemetry, analytics or remote code. With AI off, matching and saved templates run locally. The same safety checks apply in both modes. Local matching can fill gender, nationality, work authorization and sponsorship from your saved profile. Gemini cannot answer sensitive questions. Unmapped sensitive questions stay empty and are marked red for your review. Never rely on field detection alone. Review the form before you submit it.
 
 ### Set up optional Gemini assistance
 
@@ -143,7 +143,7 @@ With a recent Node.js installation, run `npm ci`, `npm test` and `npm run lint`.
   - First Name, Last Name, Email, Confirm Email, Country Code (`+91`), 10-digit Mobile, DOB, City, Pincode, Country, Education fields, Experience fields, Skills, Relocate radio, and `"I currently work here"` checkbox all fill.
   - React controlled input (`LinkedIn Profile URL`) displays `"Controlled state synced: ..."`.
   - Open Shadow DOM field (`GitHub Profile`) fills.
-  - Gender, Work Authorization and criminal history stay empty and red.
+  - Gender and Work Authorization fill from the saved profile. Criminal history stays empty and red.
   - Embedded `<iframe>` (`Preferred Work Location`) fills (`all_frames` + `match_about_blank`).
   - With AI enabled the summary shows `Filled X, AI-assisted Y, Unsure Z, Missed W` and lists `"Unmapped Required Question"` plus `"Upload resume manually"` notice.
 - [ ] **Security & Exclusions**: Confirm `Father's Name`, `Password`, `OTP`, `Card Number`, Terms checkbox, and all 4 hidden/off-screen honeypots remain **empty / unchecked**. Confirm the form is **never submitted**.
