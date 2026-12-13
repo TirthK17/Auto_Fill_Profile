@@ -9,6 +9,28 @@
     typeof globalThis.browser !== "undefined" && api === globalThis.browser;
 
   const LOG_PREFIX = "[Autofill]";
+  // Chromium access levels cover the entire area, not individual keys.
+  const storageReady = (async () => {
+    if (!storage) return;
+    const area = api.storage.local;
+    if (area.setAccessLevel) await area.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"});
+    await storage.migrateAiConfig();
+  })().then(() => true, () => false);
+
+  async function publicData(action) {
+    if (!await storageReady) throw new Error("Local storage unavailable.");
+    switch (action) {
+      case "BG_SETTINGS": return storage.getSettings();
+      case "BG_ANSWERS": return storage.getAnswers();
+      case "BG_AI_PUBLIC": return storage.getAiPublicConfig();
+      case "BG_FILL_DATA": {
+        const data = await storage.getAllData();
+        const profile = data.profiles.find(p => p.id === data.settings.activeProfileId) || data.profiles[0];
+        return {profile, settings:data.settings};
+      }
+    }
+  }
+
   const fallbackCollectors = new Map();
 
   const FIELD_MENU_ITEMS = [
@@ -182,7 +204,7 @@
     if (missingFrameIds.length > 0) {
       await callAsync(api.scripting, "executeScript", {
         target: { tabId, frameIds: missingFrameIds },
-        files: ["shared/storage.js", "shared/matcher.js", "shared/ai.js", "content.js"]
+        files: ["shared/matcher.js", "shared/ai.js", "content.js"]
       });
     }
 
@@ -331,7 +353,7 @@
         }
       }
     } else {
-      const collector = createFallbackCollector(requestId, (await storage?.getAiConfig())?.enabled);
+      const collector = createFallbackCollector(requestId, (await storage?.getAiPublicConfig())?.enabled);
       let broadcastErr = null;
       try {
         const firstRes = await sendToFrame(tab.id, null, { action: "CS_FILL_FORM", requestId });
@@ -737,6 +759,7 @@
 
   async function handleAi(message,sender) {
     const {action,job,question,requestId} = message;
+    if (!await storageReady) throw new ai.AiError("Local storage unavailable.");
     const state = await aiState();
     const {config,digest,version} = state;
     if (action === "AI_PREVIEW") {
@@ -808,6 +831,10 @@
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || typeof message !== "object") return false;
 
+    if (["BG_SETTINGS","BG_ANSWERS","BG_AI_PUBLIC","BG_FILL_DATA"].includes(message.action)) {
+      publicData(message.action).then(sendResponse).catch(() => sendResponse(null));
+      return true;
+    }
     if (["AI_FILL_FIELDS","AI_DRAFT_ANSWER","AI_TEST_CONNECTION","AI_PREVIEW"].includes(message.action)) {
       handleAi(message,sender).then(sendResponse).catch(error => sendResponse({
         ok:false,error:error instanceof ai.AiError ? error.message : "AI unavailable. Check your settings."

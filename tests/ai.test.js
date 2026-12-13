@@ -261,12 +261,31 @@ test("safe errors, no retry on client errors, timeout abort and disabled gate", 
   );
   assert.equal(called, false);
 });
+test("content bundles do not read extension storage or private AI settings", () => {
+  const fs = require("node:fs");
+  const scripts = require("../manifest.json").content_scripts[0].js;
+  assert.ok(!scripts.includes("shared/storage.js"));
+  for (const file of [...scripts,"popup.js"]) {
+    assert.doesNotMatch(fs.readFileSync(require.resolve("../"+file),"utf8"),/aiSecret|getAiConfig\(|storage\.local/);
+  }
+});
+test("legacy AI settings migrate once and never expose a key through public settings", async () => {
+  db.aiConfig = {enabled:true,apiKey:"old",model:"demo"};
+  await storage.migrateAiConfig();
+  assert.equal(db.aiSecret,"old");
+  assert.ok(!("apiKey" in db.aiConfig));
+  assert.ok(!("apiKey" in await storage.getAiPublicConfig()));
+  await storage.migrateAiConfig();
+  assert.equal((await storage.getAiConfig()).apiKey,"old");
+  await storage.clearAiConfig();
+  assert.equal(db.aiSecret,undefined);
+});
 test("storage isolated from import/export, opt-in only", async () => {
   assert.equal((await storage.getAiConfig()).enabled, false);
   await storage.saveAiConfig({ apiKey: "secret" });
-  await storage.importData({ answers: [], aiConfig: { apiKey: "other" } }, "replace");
+  await storage.importData({ answers: [], aiSecret:"other", aiConfig: { apiKey: "other" } }, "replace");
   assert.equal((await storage.getAiConfig()).apiKey, "secret");
-  assert.doesNotMatch(JSON.stringify(await storage.exportAllData()), /aiConfig|secret/);
+  assert.doesNotMatch(JSON.stringify(await storage.exportAllData()), /aiSecret|aiConfig|secret/);
   await storage.clearAiConfig();
   assert.equal((await storage.getAiConfig()).apiKey, "");
 });

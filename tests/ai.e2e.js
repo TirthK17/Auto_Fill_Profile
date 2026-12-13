@@ -118,6 +118,10 @@ async function run() {
     await options.click("#enabled");
     await options.waitForTimeout(200);
     assert.ok(await options.evaluate(async () => (await globalThis.AutofillStorage.getAiConfig()).enabled));
+    assert.ok(await sw.evaluate(async () => {
+      const {aiConfig,aiSecret} = await globalThis.chrome.storage.local.get(["aiConfig","aiSecret"]);
+      return !("apiKey" in aiConfig) && !!aiSecret;
+    }));
     let calls = 0,
       discoveryRequests = 0,
       unsafe = false;

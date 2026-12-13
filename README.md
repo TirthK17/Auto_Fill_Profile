@@ -109,6 +109,8 @@ Firefox 128 is the first release with [optional host permissions](https://github
 4. Click **Fill**. Local matching runs first. Gemini can help with remaining empty, unrecognized fields. Yellow AI-assisted results have a separate count. If the profile lacks evidence, enter the answer yourself. For example, save the actual discovery source in Job Preferences only if it applies to the application. A LinkedIn URL does not establish how you heard about a job.
 5. For a long question, focus the field and open **Saved Answers > Draft with AI**. Supply missing company and role, optionally add a hint, then edit, regenerate, cancel or insert the preview. Drafts use first-person prose. Local checks compare sources, names, numbers, technologies and links with the available evidence. These checks can miss inaccuracies or reject valid answers. Review every draft. Automatic insertion during Fill is a separate opt-in and requires detected job context.
 
+The API key is kept separately in `storage.local.aiSecret`. Older installations move the key out of AI preferences on startup. On [Chrome and compatible browsers](https://developer.chrome.com/docs/extensions/reference/api/storage), the extension restricts the entire local storage area to trusted contexts. [Firefox lacks this access control](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/setAccessLevel). On every browser, content scripts request only the settings, active profile or answers needed for a task through background messages. They never request the key.
+
 ### What leaves the browser
 
 - The background sends requests only to Google's Gemini API over HTTPS. The key travels in the `x-goog-api-key` header. There is no extension server.

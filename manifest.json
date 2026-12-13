@@ -38,7 +38,6 @@
     {
       "matches": ["<all_urls>"],
       "js": [
-        "shared/storage.js",
         "shared/matcher.js",
         "shared/ai.js",
         "content.js"

@@ -1068,6 +1068,7 @@
   }
 
   const ai = globalThis.AutofillAI;
+  const getAiPublicConfig = () => sendMessageAsync({action:"BG_AI_PUBLIC"}).then(cfg => cfg || {enabled:false});
 
   function pageJob() {
     const heading = cleanElementText(document.querySelector("h1,h2"),100);
@@ -1409,17 +1410,13 @@
 
     let result;
     try {
-      const data = await globalThis.AutofillStorage.getAllData();
-      const profile =
-        data.profiles.find((p) => p.id === data.settings.activeProfileId) ||
-        data.profiles[0];
-      const settings = data.settings;
+      const {profile, settings} = await sendMessageAsync({action:"BG_FILL_DATA"});
 
       clearAllHighlights();
       const { entries, fileInputs, skippedHidden = 0 } = scanPageFields();
       const processedSet = new WeakSet();
 
-      const run = {config:await globalThis.AutofillStorage.getAiConfig().catch(() => ({enabled:false})),requestId,calls:0};
+      const run = {config:await getAiPublicConfig().catch(() => ({enabled:false})),requestId,calls:0};
       const res = await fillMatchedEntries(entries, profile, settings, processedSet, run);
 
       if (res.aiAssisted || (settings.highlightFields && (res.filled || res.unsure || res.missed))) {
@@ -1484,8 +1481,7 @@
         return { ok: false, error: "Cannot autofill this input type." };
       }
 
-      const profile = await globalThis.AutofillStorage.getActiveProfile();
-      const settings = await globalThis.AutofillStorage.getSettings();
+      const {profile,settings} = await sendMessageAsync({action:"BG_FILL_DATA"});
       const names = globalThis.AutofillMatcher.resolveNameParts(profile?.personal);
 
       const lookup = {
@@ -1805,7 +1801,7 @@
     if (!shadow) return;
     shadow.querySelectorAll(".af-picker").forEach((n) => n.remove());
 
-    const answers = await globalThis.AutofillStorage.getAnswers();
+    const answers = await sendMessageAsync({action:"BG_ANSWERS"});
     const h1 = document.querySelector("h1, h2");
     const detected = globalThis.AutofillMatcher.extractJobContext(
       document.title || "",
@@ -1854,7 +1850,7 @@
 
     ctxRow.append(companyInput, roleInput);
     picker.appendChild(ctxRow);
-    if ((await globalThis.AutofillStorage.getAiConfig()).enabled && currentQuestion(targetEl)) {
+    if ((await getAiPublicConfig()).enabled && currentQuestion(targetEl)) {
       addDraftControls(picker,targetEl,companyInput,roleInput);
       picker.style.overflowY = "auto";
     }
@@ -1971,7 +1967,7 @@
   async function maybeShowAutoDetectPill() {
     if (window.top !== window || autoDetectDismissed) return;
     try {
-      const settings = await globalThis.AutofillStorage.getSettings();
+      const settings = await sendMessageAsync({action:"BG_SETTINGS"});
       if (!settings.autoDetectForms) return;
 
       const { entries } = scanPageFields();
@@ -2080,8 +2076,8 @@
     if (!message || typeof message !== "object") return false;
 
     if (message.action === "CS_AI_PREVIEW") {
-      globalThis.AutofillStorage.getAllData().then(data => {
-        const profile = data.profiles.find(p => p.id === data.settings.activeProfileId) || data.profiles[0];
+      sendMessageAsync({action:"BG_FILL_DATA"}).then(data => {
+        const profile = data.profile;
         const {entries} = scanPageFields();
         const matches = globalThis.AutofillMatcher.matchFields(entries.map(e => e.descriptor),profile,data.settings);
         sendResponse({job:pageJob(),fields:candidates(entries,matches,100).map(b => b.field),questions:entries.map(questionFor).filter(Boolean)});

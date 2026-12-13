@@ -808,7 +808,7 @@
   }
 
   const aiDefaults = {
-    enabled:false, apiKey:"", model:"gemini-2.5-flash", includeDob:false,
+    enabled:false, model:"gemini-2.5-flash", includeDob:false,
     includeAddress:false, includePincode:false, includeNationality:false,
     includeAcademicScores:false, includeAltPhone:false, autoDraftOnFill:false,
     maxFieldsPerRequest:25, cacheTtlDays:7, dailyCap:200
@@ -827,22 +827,39 @@
     return config;
   }
 
+  async function migrateAiConfig() {
+    const {aiConfig, aiSecret} = await callStorage("get", ["aiConfig","aiSecret"]);
+    if (!aiConfig || !Object.hasOwn(aiConfig,"apiKey")) return;
+    const legacy = typeof aiConfig.apiKey === "string" ? aiConfig.apiKey.trim() : "";
+    await callStorage("set", {aiConfig:normalizeAiConfig(aiConfig), aiSecret:aiSecret ?? legacy});
+  }
+
+  async function getAiPublicConfig() {
+    return normalizeAiConfig((await callStorage("get","aiConfig")).aiConfig);
+  }
+
+  // Private access is used only by extension background and AI options code.
   async function getAiConfig() {
-    return normalizeAiConfig((await callStorage("get", "aiConfig")).aiConfig);
+    const {aiConfig, aiSecret} = await callStorage("get", ["aiConfig","aiSecret"]);
+    return {...normalizeAiConfig(aiConfig), apiKey:aiSecret || ""};
   }
 
   async function saveAiConfig(patch) {
-    const aiConfig = normalizeAiConfig({...await getAiConfig(), ...patch});
-    await callStorage("set", {aiConfig});
+    const aiConfig = normalizeAiConfig({...await getAiPublicConfig(), ...patch});
+    const update = {aiConfig};
+    if (typeof patch.apiKey === "string") update.aiSecret = patch.apiKey.trim();
+    await callStorage("set", update);
+    if (update.aiSecret === "") await callStorage("remove","aiSecret");
     return aiConfig;
   }
 
   async function clearAiConfig() {
+    await callStorage("remove", "aiSecret");
     await callStorage("remove", "aiConfig");
   }
 
   const exported = {
-    getAiConfig, saveAiConfig, clearAiConfig,
+    migrateAiConfig, getAiPublicConfig, getAiConfig, saveAiConfig, clearAiConfig,
     VALID_APP_STATUSES,
     todayLocal,
     generateId,
