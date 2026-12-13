@@ -41,6 +41,9 @@ async function run() {
         city: "London"
       });
       p.personal.gender = "Female";
+      p.personal.country = "India";
+      p.links.github = "https://github.com/example";
+      p.preferences.preferredLocation = "Remote";
       p.preferences.workAuthorization = "Authorized - No sponsorship needed";
       p.preferences.willingToRelocate = "Yes";
       p.experience = Array.from({length:5}, () => ({current:true}));
@@ -82,6 +85,11 @@ async function run() {
         assert.ok(await page.isChecked("#styledYes"+i));
         assert.ok(await page.isChecked("#styledCheck"+i));
       }
+      assert.equal(await page.locator("#shadow_github").inputValue(),"https://github.com/example");
+      assert.equal(await page.frameLocator("#childFrame").locator("#iframe_loc").inputValue(),"Remote");
+      assert.equal(await page.inputValue("#country"),"IN");
+      assert.equal(await page.isChecked("[name=agree_terms]"),false);
+      assert.ok(await page.locator('[name*="_hp_"],[name=secret_token],#resume_file').evaluateAll(els=>els.every(el=>!el.value)));
       assert.ok(await page.isChecked("#noSponsor"));
       assert.equal(await page.isChecked("#trapCheck"),false);
       assert.equal(await page.getAttribute("#conviction", "data-autofill-highlight"), "missed");
@@ -89,6 +97,8 @@ async function run() {
     };
     const baseline = await fill();
     assert.ok(baseline.ok);
+    console.log("Deterministic fills",baseline.filled);
+    assert.equal(baseline.filled,20);
     assert.ok(baseline.skippedSafety >= 6);
     await check();
     assert.equal(outbound.length, 0);
@@ -280,6 +290,22 @@ async function run() {
     await fill();
     await check();
     assert.equal(outbound.length, off);
+    await options.bringToFront();
+    await options.reload();
+    await options.click('[data-tab="profiles"]');
+    await options.selectOption("#prefNotice","Other");
+    await options.fill("#prefNoticeOther","45 days");
+    await options.selectOption("#pGender","Non-binary");
+    await options.waitForTimeout(550);
+    await options.reload();
+    await options.click('[data-tab="profiles"]');
+    assert.equal(await options.inputValue("#prefNoticeOther"),"45 days");
+    assert.equal(await options.inputValue("#pGender"),"Non-binary");
+    await page.bringToFront();
+    await page.reload();
+    await page.evaluate(()=>document.getElementById("gender").replaceChildren(...["","Male","Female","Other"].map(s=>new Option(s,s))));
+    await fill();
+    assert.equal(await page.inputValue("#gender"),"Other");
     console.log("Popup page, cache, auto drafts, cap and disabling passed.");
   } finally {
     if (ctx) await ctx.close();

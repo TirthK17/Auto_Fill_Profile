@@ -130,6 +130,10 @@ async function setupOptionsTestEnv(seed = {}, options = {}) {
     const id = m[1];
     elementsById.set(id, createMockElement("div", id));
   }
+  for (const [,id,body] of html.matchAll(/<select id="(\w+)"[^>]*>([\s\S]*?)<\/select>/g)) {
+    const el = elementsById.get(id);
+    el.options = Array.from(body.matchAll(/<option value="([^"]*)"/g),m => ({value:m[1]}));
+  }
   elementsById.get("trackerStatusFilter").value = "ALL";
   elementsById.get("tStatus").value = "Applied";
   elementsById.get("setDateFormat").value = "YYYY-MM-DD";
@@ -273,6 +277,23 @@ async function setupOptionsTestEnv(seed = {}, options = {}) {
     }
   };
 }
+
+it("choice controls preserve legacy strings across rendering and unrelated edits", async () => {
+  const profile = {id:"old",personal:{gender:"male",country:"Indian"},preferences:{noticePeriod:"45 days",workAuthorization:"Custom authorization",discoverySource:"LinkedIn"}};
+  const env = await setupOptionsTestEnv({profiles:[profile],settings:{activeProfileId:"old"}});
+  const field = id => env.elementsById.get(id);
+  assert.equal(field("pGender").value,"Male");
+  assert.equal(field("pCountry").value,"Other");
+  assert.equal(field("pCountryOther").value,"Indian");
+  assert.equal(field("prefNoticeOther").value,"45 days");
+  assert.equal(field("prefWorkAuthOther").hidden,false);
+  assert.equal(field("discoverySource").value,"LinkedIn");
+  await field("pFirstName").dispatchEvent("input");
+  await new Promise(r=>setTimeout(r,420));
+  assert.equal(env.db.profiles[0].personal.gender,"male");
+  assert.equal(env.db.profiles[0].personal.country,"Indian");
+  assert.equal(env.db.profiles[0].preferences.noticePeriod,"45 days");
+});
 
 describe("Task 7: options auto-save with advisory validation and lifecycle flush", () => {
   it("saves profile with warnings when a field is temporarily invalid and cancels old timer", async () => {

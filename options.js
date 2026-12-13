@@ -535,6 +535,40 @@ document.addEventListener("DOMContentLoaded", async () => {
     return res.valid;
   }
 
+  const originalChoices = new WeakMap();
+  const otherFor = select => document.getElementById(select.id + "Other");
+
+  function setChoiceValue(selectEl, otherInputEl, value) {
+    const saved = value || "";
+    const match = Array.from(selectEl.options).find(o =>
+      o.value !== "Other" && o.value.toLowerCase() === saved.trim().toLowerCase()
+    );
+    selectEl.value = match ? match.value : "Other";
+    otherInputEl.value = match ? "" : saved;
+    otherInputEl.hidden = Boolean(match);
+    originalChoices.set(selectEl, saved);
+  }
+
+  function choiceValue(select) {
+    if (originalChoices.has(select)) return originalChoices.get(select);
+    if (select.value !== "Other") return select.value;
+    const custom = otherFor(select).value;
+    return /^other$/i.test(custom.trim()) ? "" : custom;
+  }
+
+  for (const select of [pGender, pCountry, prefNotice, prefWorkAuth, discoverySource]) {
+    const other = otherFor(select);
+    const update = () => {
+      originalChoices.delete(select);
+      other.hidden = select.value !== "Other";
+      scheduleProfileSave();
+    };
+    for (const control of [select, other]) {
+      control.addEventListener("input", update);
+      control.addEventListener("change", update);
+    }
+  }
+
   function renderProfileForm() {
     const profile = getEditingProfile();
     if (!profile) return;
@@ -551,12 +585,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     pPhone.value = profile.personal.phone || "";
     pAltPhone.value = profile.personal.altPhone || "";
     pDob.value = profile.personal.dob || "";
-    pGender.value = profile.personal.gender || "";
+    setChoiceValue(pGender, otherFor(pGender), profile.personal.gender);
     pNationality.value = profile.personal.nationality || "";
     pAddress.value = profile.personal.address || "";
     pCity.value = profile.personal.city || "";
     pState.value = profile.personal.state || "";
-    pCountry.value = profile.personal.country || "";
+    setChoiceValue(pCountry, otherFor(pCountry), profile.personal.country);
     pPincode.value = profile.personal.pincode || "";
 
     pTenth.value = profile.tenthPercentage || "";
@@ -569,12 +603,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     pTwitter.value = profile.links.twitter || "";
     pResumeUrl.value = profile.links.resumeUrl || "";
 
-    prefNotice.value = profile.preferences.noticePeriod || "";
+    setChoiceValue(prefNotice, otherFor(prefNotice), profile.preferences.noticePeriod);
     prefCurrentCtc.value = profile.preferences.currentCTC || "";
     prefExpectedCtc.value = profile.preferences.expectedCTC || "";
     prefRelocate.value = profile.preferences.willingToRelocate || "";
-    prefWorkAuth.value = profile.preferences.workAuthorization || "";
-    discoverySource.value = profile.preferences.discoverySource || "";
+    setChoiceValue(prefWorkAuth, otherFor(prefWorkAuth), profile.preferences.workAuthorization);
+    setChoiceValue(discoverySource, otherFor(discoverySource), profile.preferences.discoverySource);
     prefLocation.value = profile.preferences.preferredLocation || "";
 
     renderEducationList(profile);
@@ -602,12 +636,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     profile.personal.phone = pPhone.value;
     profile.personal.altPhone = pAltPhone.value;
     profile.personal.dob = pDob.value;
-    profile.personal.gender = pGender.value;
+    profile.personal.gender = choiceValue(pGender);
     profile.personal.nationality = pNationality.value;
     profile.personal.address = pAddress.value;
     profile.personal.city = pCity.value;
     profile.personal.state = pState.value;
-    profile.personal.country = pCountry.value;
+    profile.personal.country = choiceValue(pCountry);
     profile.personal.pincode = pPincode.value;
 
     profile.tenthPercentage = pTenth.value;
@@ -620,12 +654,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     profile.links.twitter = pTwitter.value;
     profile.links.resumeUrl = pResumeUrl.value;
 
-    profile.preferences.noticePeriod = prefNotice.value;
+    profile.preferences.noticePeriod = choiceValue(prefNotice);
     profile.preferences.currentCTC = prefCurrentCtc.value;
     profile.preferences.expectedCTC = prefExpectedCtc.value;
     profile.preferences.willingToRelocate = prefRelocate.value;
-    profile.preferences.workAuthorization = prefWorkAuth.value;
-    profile.preferences.discoverySource = discoverySource.value;
+    profile.preferences.workAuthorization = choiceValue(prefWorkAuth);
+    profile.preferences.discoverySource = choiceValue(discoverySource);
     profile.preferences.preferredLocation = prefLocation.value;
 
     return profile;
@@ -667,10 +701,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Bind scalar inputs for auto-save
   [
     profName, pFirstName, pLastName, pFullName, pEmail, pPhone, pAltPhone,
-    pDob, pGender, pNationality, pAddress, pCity, pState, pCountry, pPincode,
+    pDob, pNationality, pAddress, pCity, pState, pPincode,
     pTenth, pTwelfth, pLinkedin, pGithub, pPortfolio, pLeetcode, pTwitter,
-    pResumeUrl, prefNotice, prefCurrentCtc, prefExpectedCtc, prefRelocate,
-    prefWorkAuth, prefLocation, discoverySource
+    pResumeUrl, prefCurrentCtc, prefExpectedCtc, prefRelocate, prefLocation
   ].forEach((el) => {
     el.addEventListener("input", scheduleProfileSave);
     el.addEventListener("change", scheduleProfileSave);

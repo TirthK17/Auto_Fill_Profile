@@ -4,6 +4,19 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const matcher = require("../shared/matcher.js");
 
+it("maps profile choices to available options and flips sponsorship polarity", () => {
+  for (const [gender,choices,expected] of [
+    ["Male",["Male","Female","Other","Prefer not to disclose"],"Male"],
+    ["Female",["Man","Woman","Non-binary"],"Woman"],
+    ["Non-binary",["Male","Female","Other"],"Other"],
+    ["Prefer not to say",["Male","Female","Prefer not to disclose"],"Prefer not to disclose"]
+  ]) assert.equal(matcher.findBestOptionMatch(gender,choices.map(text=>({text}))).option.text,expected);
+  for (const [workAuthorization,value] of [["Authorized - No sponsorship needed","No"],["Requires visa sponsorship","Yes"]]) {
+    const [result] = matcher.matchFields([{labelText:"Do you require visa sponsorship?"}],{preferences:{workAuthorization}});
+    assert.equal(result.value,value);
+  }
+});
+
 describe("Task 1: splitPhone ITU country code parsing", () => {
   it("splits unspaced E.164 numbers accurately", () => {
     assert.deepEqual(matcher.splitPhone("+919876543210", "India"), {

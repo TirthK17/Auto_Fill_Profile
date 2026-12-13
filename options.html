@@ -102,13 +102,15 @@
             </div>
             <div class="field">
               <label for="pGender">Gender</label>
-              <input id="pGender" type="text" class="input" list="genderSuggestions" placeholder="e.g. Male, Female, Non-binary">
-              <datalist id="genderSuggestions">
-                <option value="Male"></option>
-                <option value="Female"></option>
-                <option value="Non-binary"></option>
-                <option value="Prefer not to say"></option>
-              </datalist>
+              <select id="pGender" class="input" aria-label="Gender" aria-controls="pGenderOther">
+                <option value="">Not specified</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Non-binary">Non-binary</option>
+                <option value="Prefer not to say">Prefer not to say</option>
+                <option value="Other">Other</option>
+              </select>
+              <input id="pGenderOther" type="text" class="input" aria-label="Other gender" placeholder="Specify gender" hidden>
             </div>
             <div class="field">
               <label for="pNationality">Nationality</label>
@@ -132,7 +134,70 @@
             </div>
             <div class="field">
               <label for="pCountry">Country</label>
-              <input id="pCountry" type="text" class="input" placeholder="India">
+              <select id="pCountry" class="input" aria-label="Country" aria-controls="pCountryOther">
+                <option value="">Not specified</option>
+                <option value="India">India</option>
+                <option value="Argentina">Argentina</option>
+                <option value="Australia">Australia</option>
+                <option value="Austria">Austria</option>
+                <option value="Bangladesh">Bangladesh</option>
+                <option value="Belgium">Belgium</option>
+                <option value="Brazil">Brazil</option>
+                <option value="Canada">Canada</option>
+                <option value="Chile">Chile</option>
+                <option value="China">China</option>
+                <option value="Colombia">Colombia</option>
+                <option value="Czechia">Czechia</option>
+                <option value="Denmark">Denmark</option>
+                <option value="Egypt">Egypt</option>
+                <option value="Finland">Finland</option>
+                <option value="France">France</option>
+                <option value="Germany">Germany</option>
+                <option value="Ghana">Ghana</option>
+                <option value="Greece">Greece</option>
+                <option value="Hong Kong">Hong Kong</option>
+                <option value="Hungary">Hungary</option>
+                <option value="Indonesia">Indonesia</option>
+                <option value="Ireland">Ireland</option>
+                <option value="Israel">Israel</option>
+                <option value="Italy">Italy</option>
+                <option value="Japan">Japan</option>
+                <option value="Kenya">Kenya</option>
+                <option value="Kuwait">Kuwait</option>
+                <option value="Malaysia">Malaysia</option>
+                <option value="Mexico">Mexico</option>
+                <option value="Nepal">Nepal</option>
+                <option value="Netherlands">Netherlands</option>
+                <option value="New Zealand">New Zealand</option>
+                <option value="Nigeria">Nigeria</option>
+                <option value="Norway">Norway</option>
+                <option value="Oman">Oman</option>
+                <option value="Pakistan">Pakistan</option>
+                <option value="Philippines">Philippines</option>
+                <option value="Poland">Poland</option>
+                <option value="Portugal">Portugal</option>
+                <option value="Qatar">Qatar</option>
+                <option value="Romania">Romania</option>
+                <option value="Russia">Russia</option>
+                <option value="Saudi Arabia">Saudi Arabia</option>
+                <option value="Singapore">Singapore</option>
+                <option value="South Africa">South Africa</option>
+                <option value="South Korea">South Korea</option>
+                <option value="Spain">Spain</option>
+                <option value="Sri Lanka">Sri Lanka</option>
+                <option value="Sweden">Sweden</option>
+                <option value="Switzerland">Switzerland</option>
+                <option value="Taiwan">Taiwan</option>
+                <option value="Thailand">Thailand</option>
+                <option value="Turkey">Turkey</option>
+                <option value="Ukraine">Ukraine</option>
+                <option value="United Arab Emirates">United Arab Emirates</option>
+                <option value="United Kingdom">United Kingdom</option>
+                <option value="United States">United States</option>
+                <option value="Vietnam">Vietnam</option>
+                <option value="Other">Other</option>
+              </select>
+              <input id="pCountryOther" type="text" class="input" aria-label="Other country" placeholder="Specify country" hidden>
             </div>
             <div class="field">
               <label for="pPincode">Pincode / ZIP</label>
@@ -228,7 +293,16 @@
           <div class="grid-3">
             <div class="field">
               <label for="prefNotice">Notice Period / Availability</label>
-              <input id="prefNotice" type="text" class="input" placeholder="e.g. Immediate, 30 days">
+              <select id="prefNotice" class="input" aria-label="Notice period" aria-controls="prefNoticeOther">
+                <option value="">Not specified</option>
+                <option value="Immediate">Immediate</option>
+                <option value="15 days">15 days</option>
+                <option value="30 days">30 days</option>
+                <option value="60 days">60 days</option>
+                <option value="90 days">90 days</option>
+                <option value="Other">Other</option>
+              </select>
+              <input id="prefNoticeOther" type="text" class="input" aria-label="Other notice period" placeholder="Specify notice period" hidden>
             </div>
             <div class="field">
               <label for="prefCurrentCtc">Current CTC / Salary</label>
@@ -248,16 +322,30 @@
             </div>
             <div class="field">
               <label for="prefWorkAuth">Work Authorization</label>
-              <input id="prefWorkAuth" type="text" class="input" list="workAuthSuggestions" placeholder="e.g. Authorized - No sponsorship needed">
-              <datalist id="workAuthSuggestions">
-                <option value="Authorized - No sponsorship needed"></option>
-                <option value="Yes"></option>
-                <option value="Requires visa sponsorship"></option>
-              </datalist>
+              <select id="prefWorkAuth" class="input" aria-label="Work authorization" aria-controls="prefWorkAuthOther">
+                <option value="">Not specified</option>
+                <option value="Authorized - No sponsorship needed">Authorized - No sponsorship needed</option>
+                <option value="Requires visa sponsorship">Requires visa sponsorship</option>
+                <option value="Student visa / OPT / CPT">Student visa / OPT / CPT</option>
+                <option value="Other">Other</option>
+              </select>
+              <input id="prefWorkAuthOther" type="text" class="input" aria-label="Other work authorization" placeholder="Specify work authorization" hidden>
             </div>
             <div class="field">
               <label for="discoverySource">How did you hear about this job?</label>
-              <input id="discoverySource" type="text" class="input" placeholder="Leave empty if it varies">
+              <select id="discoverySource" class="input" aria-label="Discovery source" aria-controls="discoverySourceOther">
+                <option value="">Varies</option>
+                <option value="LinkedIn">LinkedIn</option>
+                <option value="Company website">Company website</option>
+                <option value="Referral">Referral</option>
+                <option value="Job board">Job board</option>
+                <option value="Internshala">Internshala</option>
+                <option value="Naukri">Naukri</option>
+                <option value="Campus placement">Campus placement</option>
+                <option value="Social media">Social media</option>
+                <option value="Other">Other</option>
+              </select>
+              <input id="discoverySourceOther" type="text" class="input" aria-label="Other discovery source" placeholder="Specify discovery source" hidden>
             </div>
             <div class="field">
               <label for="prefLocation">Preferred Location</label>
