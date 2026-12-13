@@ -147,7 +147,8 @@
         expectedCTC: "",
         willingToRelocate: "",
         workAuthorization: "",
-        preferredLocation: ""
+        preferredLocation: "",
+        discoverySource: ""
       }
     };
   }
@@ -806,7 +807,42 @@
     return [header.join(","), ...rows].join("\r\n");
   }
 
+  const aiDefaults = {
+    enabled:false, apiKey:"", model:"gemini-2.5-flash", includeDob:false,
+    includeAddress:false, includePincode:false, includeNationality:false,
+    includeAcademicScores:false, includeAltPhone:false, autoDraftOnFill:false,
+    maxFieldsPerRequest:25, cacheTtlDays:7, dailyCap:200
+  };
+
+  function normalizeAiConfig(raw) {
+    const config = { ...aiDefaults };
+    for (const [key, fallback] of Object.entries(aiDefaults)) {
+      const value = raw?.[key];
+      if (typeof value !== typeof fallback) continue;
+      if (typeof value === "number") {
+        const max = {maxFieldsPerRequest:100, cacheTtlDays:365, dailyCap:200}[key];
+        if (Number.isInteger(value) && value > 0) config[key] = Math.min(max,value);
+      } else config[key] = typeof value === "string" ? value.trim() : value;
+    }
+    return config;
+  }
+
+  async function getAiConfig() {
+    return normalizeAiConfig((await callStorage("get", "aiConfig")).aiConfig);
+  }
+
+  async function saveAiConfig(patch) {
+    const aiConfig = normalizeAiConfig({...await getAiConfig(), ...patch});
+    await callStorage("set", {aiConfig});
+    return aiConfig;
+  }
+
+  async function clearAiConfig() {
+    await callStorage("remove", "aiConfig");
+  }
+
   const exported = {
+    getAiConfig, saveAiConfig, clearAiConfig,
     VALID_APP_STATUSES,
     todayLocal,
     generateId,
