@@ -15,7 +15,7 @@
       .replace(/&/g, " and ")
       .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
       .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-      .replace(/[_\-./\\|:,;()\[\]{}'"`?*!@#=+~<>]+/g, " ")
+      .replace(/[_\-./\\|:,;()[\]{}'"`?*!@#=+~<>]+/g, " ")
       .toLowerCase()
       .replace(/\s+/g, " ")
       .trim();
@@ -1201,7 +1201,7 @@
    */
   function scoreDescriptor(desc) {
     const ac = String(desc?.autocomplete || "").toLowerCase().trim();
-    if (ac && ac !== "off" && ac !== "on" && ac in AUTOCOMPLETE_MAP) {
+    if (ac && ac !== "off" && ac !== "on" && Object.hasOwn(AUTOCOMPLETE_MAP, ac)) {
       const mapped = AUTOCOMPLETE_MAP[ac];
       if (!mapped) {
         return { key: null, score: 0, confidence: "none" };

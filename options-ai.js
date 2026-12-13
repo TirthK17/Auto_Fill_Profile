@@ -2,7 +2,7 @@
   "use strict";
   const api = globalThis.browser ?? globalThis.chrome;
   const storage = globalThis.AutofillStorage;
-  const permission = globalThis.AutofillAI.permission;
+  const permission = await globalThis.AutofillAI.requestPermissions(api);
   const el = (id) => document.getElementById(id);
   const status = (text) => {
     el("aiStatus").textContent = text;
@@ -33,7 +33,13 @@
     });
   }
   async function revoke() {
-    if (await api.permissions.contains(permission)) await api.permissions.remove(permission);
+    const host = globalThis.AutofillAI.permission;
+    if (await api.permissions.contains(host)) await api.permissions.remove(host);
+    if (permission.data_collection) {
+      const granted = (await api.permissions.getAll()).data_collection;
+      const categories = permission.data_collection.filter(c => granted.includes(c));
+      if (categories.length) await api.permissions.remove({data_collection:categories});
+    }
   }
   function save(input) {
     const value = input.type === "checkbox" ? input.checked :

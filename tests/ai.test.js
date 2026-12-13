@@ -261,6 +261,17 @@ test("safe errors, no retry on client errors, timeout abort and disabled gate", 
   );
   assert.equal(called, false);
 });
+test("Firefox consent is opt-in and only requested on supported browsers", async () => {
+  const manifest = require("../manifest.json");
+  const permissions = manifest.browser_specific_settings.gecko.data_collection_permissions;
+  assert.deepEqual(permissions.required,["none"]);
+  assert.ok(permissions.optional.includes("websiteContent"));
+  assert.ok(permissions.optional.includes("personallyIdentifyingInfo"));
+  const api = {runtime:{getManifest:()=>manifest},permissions:{getAll:async()=>({data_collection:[]})}};
+  assert.deepEqual((await ai.requestPermissions(api)).data_collection,permissions.optional);
+  api.permissions.getAll = async()=>({});
+  assert.deepEqual(await ai.requestPermissions(api),ai.permission);
+});
 test("content bundles do not read extension storage or private AI settings", () => {
   const fs = require("node:fs");
   const scripts = require("../manifest.json").content_scripts[0].js;

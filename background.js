@@ -532,138 +532,9 @@
     };
   }
 
-  async function ensureDefaultStorage() {
-    if (!api?.storage?.local) return;
-    try {
-      const stored = await callAsync(api.storage.local, "get", [
-        "profiles",
-        "settings",
-        "answers",
-        "applications"
-      ]);
-      const toSet = {};
-      let profiles = Array.isArray(stored?.profiles) ? stored.profiles : null;
-      if (!profiles || profiles.length === 0) {
-        const id = `prof_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        profiles = [
-          {
-            id,
-            profileName: "Internship",
-            personal: {
-              firstName: "",
-              lastName: "",
-              fullName: "",
-              email: "",
-              phone: "",
-              altPhone: "",
-              dob: "",
-              gender: "",
-              address: "",
-              city: "",
-              state: "",
-              country: "",
-              pincode: "",
-              nationality: ""
-            },
-            education: [
-              {
-                college: "",
-                degree: "",
-                branch: "",
-                cgpa: "",
-                percentage: "",
-                startYear: "",
-                gradYear: ""
-              }
-            ],
-            tenthPercentage: "",
-            twelfthPercentage: "",
-            links: {
-              linkedin: "",
-              github: "",
-              portfolio: "",
-              leetcode: "",
-              twitter: "",
-              resumeUrl: ""
-            },
-            experience: [
-              {
-                company: "",
-                role: "",
-                startDate: "",
-                endDate: "",
-                current: false,
-                description: ""
-              }
-            ],
-            projects: [{ title: "", description: "", link: "", techStack: "" }],
-            skills: [],
-            preferences: {
-              noticePeriod: "",
-              currentCTC: "",
-              expectedCTC: "",
-              willingToRelocate: "",
-              workAuthorization: "",
-              preferredLocation: ""
-            }
-          }
-        ];
-        toSet.profiles = profiles;
-      }
-
-      if (!stored?.settings || !stored.settings.activeProfileId) {
-        toSet.settings = {
-          activeProfileId: profiles[0].id,
-          autoDetectForms: true,
-          highlightFields: true,
-          overwriteExisting: false,
-          dateFormat: "YYYY-MM-DD",
-          theme: "system",
-          ...(stored?.settings || {})
-        };
-        if (!toSet.settings.activeProfileId) {
-          toSet.settings.activeProfileId = profiles[0].id;
-        }
-      }
-
-      if (!Array.isArray(stored?.answers)) {
-        toSet.answers = [
-          {
-            id: `ans_${Date.now().toString(36)}_1`,
-            question: "Why do you want to join {company}?",
-            answer:
-              "I am excited about the {role} opportunity at {company} because it aligns strongly with my technical skills and interest in building high-impact products. I value {company}'s engineering culture and look forward to contributing from day one while learning from the team."
-          },
-          {
-            id: `ans_${Date.now().toString(36)}_2`,
-            question: "Tell us about yourself",
-            answer:
-              "I am a motivated software builder with hands-on experience across full-stack development, problem-solving, and collaborative engineering projects. I enjoy turning complex requirements into clean, reliable solutions and am eager to bring that ownership to the {role} role at {company}."
-          },
-          {
-            id: `ans_${Date.now().toString(36)}_3`,
-            question: "What are your greatest strengths?",
-            answer:
-              "My key strengths are fast learning, structured debugging, and clear communication across teams. When tackling ambiguous problems, I break them down methodically, verify edge cases early, and deliver maintainable results."
-          }
-        ];
-      }
-
-      if (!Array.isArray(stored?.applications)) {
-        toSet.applications = [];
-      }
-
-      if (Object.keys(toSet).length > 0) {
-        await callAsync(api.storage.local, "set", toSet);
-      }
-    } catch (err) {
-      console.warn(LOG_PREFIX, "Default storage init warning:", err?.message || err);
-    }
-  }
-
   api.runtime.onInstalled.addListener(() => {
-    ensureDefaultStorage().catch((err) =>
-      console.warn(LOG_PREFIX, "onInstalled storage setup failed:", err)
+    storage.initializeDefaults().catch(() =>
+      console.warn(LOG_PREFIX, "onInstalled storage setup failed.")
     );
     registerContextMenus().catch((err) =>
       console.warn(LOG_PREFIX, "onInstalled menu setup failed:", err)
@@ -730,7 +601,7 @@
     await navigator.locks.request("ai-usage", async () => {
       const latest = await storage.getAiConfig();
       if (!latest.enabled || JSON.stringify(config) !== JSON.stringify(latest) ||
-          !await api.permissions.contains(ai.permission)) throw new ai.AiError("Check AI settings and permission.");
+          !await api.permissions.contains(await ai.requestPermissions(api))) throw new ai.AiError("Check AI settings and permission.");
       const {aiUsage} = await api.storage.local.get("aiUsage");
       const date = storage.todayLocal();
       const usage = aiUsage?.date === date ? aiUsage : {date,count:0,fills:{}};

@@ -3,6 +3,14 @@
   const matcher = globalThis.AutofillMatcher || require("./matcher");
   const origin = "https://generativelanguage.googleapis.com";
   const permission = { origins: [origin + "/*"] };
+  async function requestPermissions(api) {
+    if (!api.permissions.getAll) return permission;
+    const grants = await api.permissions.getAll();
+    if (!("data_collection" in grants)) return permission;
+    const gecko = api.runtime.getManifest().browser_specific_settings.gecko;
+    return {...permission, data_collection:gecko.data_collection_permissions.optional};
+  }
+
   const clean = (s, n = 256) =>
     String(s ?? "")
       .replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ")
@@ -400,7 +408,7 @@
     blocked,
     review,
     needsReview,
-    permission,
+    permission, requestPermissions,
     job,
     AiError,
     fact

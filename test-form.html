@@ -98,7 +98,7 @@
 </head>
 <body>
   <h1>Software Engineer Intern — Acme Corp</h1>
-  <p class="sub">Local test harness covering native inputs, selects, radios, checkboxes, open-ended textareas, Shadow DOM, React-style controlled inputs, custom combobox, dynamic DOM insertion, iframe, honeypots, and security exclusions.</p>
+  <p class="sub">Local test harness covering native inputs, selects, radios, checkboxes, open-ended textareas, Shadow DOM, input event listeners, custom combobox, dynamic DOM insertion, iframe, honeypots, and security exclusions.</p>
 
   <div class="status-box" id="eventLog">Event Monitor: Waiting for autofill…</div>
 
@@ -197,12 +197,12 @@
     </fieldset>
 
     <fieldset>
-      <legend>React-Style Controlled Input &amp; Shadow DOM</legend>
+      <legend>Input Events &amp; Shadow DOM</legend>
       <div class="grid">
         <div class="field">
-          <label for="react_linkedin">LinkedIn Profile URL (React Controlled Simulator)</label>
+          <label for="react_linkedin">LinkedIn Profile URL (Input Event Test)</label>
           <input id="react_linkedin" name="linkedin_url" type="url" placeholder="https://linkedin.com/in/...">
-          <small id="reactStatus">Controlled state: empty</small>
+          <small id="reactStatus">Input event pending</small>
         </div>
         <div class="field" id="shadowHost"></div>
       </div>
@@ -268,7 +268,7 @@
         </div>
         <div class="field combobox-wrap">
           <label id="workAuthLbl">Work Authorization (Custom ARIA Combobox)</label>
-          <button type="button" id="workAuthCombo" class="combobox-btn" role="combobox" aria-labelledby="workAuthLbl" aria-expanded="false">
+          <button type="button" id="workAuthCombo" aria-controls="workAuthListbox" class="combobox-btn" role="combobox" aria-labelledby="workAuthLbl" aria-expanded="false">
             Select authorization...
           </button>
           <div id="workAuthListbox" class="listbox" role="listbox" hidden></div>
@@ -347,17 +347,9 @@
   </form>
 
   <script>
-    // 1. React-style controlled input simulator
-    const reactInput = document.getElementById("react_linkedin");
-    const reactStatus = document.getElementById("reactStatus");
-    let internalValue = "";
-    reactInput._valueTracker = {
-      getValue: () => internalValue,
-      setValue: (v) => { internalValue = v; }
-    };
-    reactInput.addEventListener("input", (e) => {
-      internalValue = e.target.value;
-      reactStatus.textContent = "Controlled state synced: " + (internalValue || "empty");
+    // 1. Verify that the input event reaches page code.
+    document.getElementById("react_linkedin").addEventListener("input", (event) => {
+      document.getElementById("reactStatus").textContent = "Input received: " + (event.target.value || "empty");
     });
 
     // 2. Open Shadow DOM field

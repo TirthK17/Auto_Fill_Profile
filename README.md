@@ -1,13 +1,14 @@
 # Job & Internship Autofill
 
-A privacy-first, local-first Manifest V3 browser extension that stores your job & internship application details once and fills application forms across **Chrome, Edge, Brave, Opera, and Firefox** from a single codebase — **without ever auto-submitting forms**.
+This Manifest V3 extension stores application details in your browser and fills forms on **Chrome, Edge, Brave, Opera and Firefox 128+**. Matching runs locally. If you enable Gemini, selected profile and form data goes to Google. You review and submit each application yourself.
 
 ---
 
 ## Features
 
 - **Multi-Profile Editor**: Manage separate profiles (e.g., *Internship*, *Full-time*) with personal details, schooling (10th/12th %), repeatable Education, Experience, and Projects sections, Skills chips, Links, and Job Preferences. Auto-saves locally with inline email, phone, and URL validation.
-- **One-Click Multi-Frame Fill**: Trigger from the popup (**Fill this page**), keyboard shortcut (`Ctrl+Shift+F` / `Cmd+Shift+F`), or right-click menu (**Fill form with my details**). Fills all accessible frames including same-origin `about:blank` iframes and open Shadow DOM fields.
+- **Profile dropdowns** cover gender, work authorization, country, notice period and discovery source. Choose Other to enter a custom value. Existing custom entries remain editable. Local matching uses your saved gender and work authorization, including the reversed yes/no answer for questions about needing sponsorship.
+- **One-Click Multi-Frame Fill**: Trigger from the popup (**Fill this page**), keyboard shortcut (`Ctrl+Shift+F`, including Control on macOS), or right-click menu (**Fill form with my details**). Fills all accessible frames including same-origin `about:blank` iframes and open Shadow DOM fields.
 - **Framework-Friendly Engine**: Uses native property value setters and dispatches `focus`, `keydown`, `input`, `keyup`, `change`, and `blur` events for React, Angular, Vue, Workday, Greenhouse, Lever, Internshala, LinkedIn, Naukri, Google Forms, and Microsoft Forms.
 - **Smart Highlighting & Summary**: Green outline = high-confidence fill, Yellow = unsure match, Red = missed or needs review. Auto-clears after 8 seconds, on field click, or via **Clear highlights**.
 - **Single-Field Context Submenu**: Right-click any input → **Fill this field with...** (Email, Phone, Full Name, First Name, Last Name, LinkedIn, GitHub).
@@ -20,8 +21,10 @@ A privacy-first, local-first Manifest V3 browser extension that stores your job 
 
 ## Folder Structure
 
+The repository clones as `Auto_Fill_Profile/`. If your local folder is named `AutoFill/`, use that folder directly.
+
 ```text
-AutoFill/
+Auto_Fill_Profile/
 ├── manifest.json
 ├── background.js
 ├── content.js
@@ -33,6 +36,7 @@ AutoFill/
 ├── options.js
 ├── options-ai.js
 ├── package.json
+├── scripts/ai-smoke.js
 ├── tests/
 ├── shared/
 │   ├── ai.js
@@ -58,13 +62,16 @@ AutoFill/
    - **Brave**: `brave://extensions`
    - **Opera**: `opera://extensions`
 2. Enable **Developer mode** (top-right or top-left toggle).
-3. Click **Load unpacked** and select this `AutoFill` folder.
+3. Click **Load unpacked** and select the folder containing `manifest.json` (`Auto_Fill_Profile` by default).
 4. *(Optional)* To test local `file://` HTML files like `test-form.html` directly without a local server, open the extension's **Details** page and enable **Allow access to file URLs**.
 5. *(Optional)* Customize the keyboard shortcut if `Ctrl+Shift+F` conflicts with a browser find shortcut: open `chrome://extensions/shortcuts` (or your browser's shortcuts page).
 
 ### Firefox (128+)
+
+Before publishing, replace `replace-before-publishing@example.invalid` in `manifest.json` with your permanent Firefox add-on ID. Existing publishers must keep their assigned ID for updates. Firefox versions with [built-in data consent](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/) request optional data permissions when you enable AI. These cover identifying details, page content and paths, location, compensation preferences and API authentication. No data collection is required for local filling.
+
 1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on…** and select `manifest.json` inside the `AutoFill` folder.
+2. Click **Load Temporary Add-on…** and select `manifest.json` inside the repository folder.
 3. In Firefox MV3, grant site permission if prompted (right-click the extension icon → **Always Allow on All Sites**, or manage permissions in `about:addons` → **Permissions**).
 4. **Permanent install in Firefox**: Temporary add-ons unload when Firefox restarts. Package the folder into a `.zip` (excluding dev files if desired) and sign it via [Mozilla Add-ons (AMO)](https://addons.mozilla.org/developers/) as an unlisted self-distributed `.xpi` (or use `web-ext sign`).
 
@@ -76,7 +83,7 @@ AutoFill/
 2. Navigate to any internship/job application form.
 3. Fill the form using any of three triggers:
    - Popup → **Fill this page**
-   - Keyboard shortcut: `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS)
+   - Keyboard shortcut: `Ctrl+Shift+F` (`MacCtrl+Shift+F` in the manifest uses Control on macOS)
    - Right-click anywhere → **Fill form with my details**
 4. Review highlighted fields (yellow = double-check, red = missed or needs review).
 5. Click inside any open-ended `<textarea>` and click **Saved Answers** to insert a `{company}` / `{role}` template.
@@ -135,7 +142,7 @@ Then open `http://localhost:8080/test-form.html`.
 
 ### Automated checks
 
-With a recent Node.js installation, run `npm ci`, `npm test` and `npm run lint`. For the browser test, install Chrome for Testing with `npx playwright install chromium --no-shell` and run `npm run test:e2e`. The test serves only the fixture at `http://127.0.0.1:8089/test-form.html`, mocks the native permission decision and intercepts Gemini requests. No real API key is needed.
+With a recent Node.js installation, run `npm ci` to install development tools, `npm test` for the Node regression suite and `npm run lint` for undefined and unused variable checks. For the browser test, install Chrome for Testing with `npx playwright install chromium --no-shell` and run `npm run test:e2e`. The test serves only the fixture at `http://127.0.0.1:8089/test-form.html`, mocks the native permission decision and intercepts Gemini requests. No real API key is needed.
 
 For a live schema check, set `GEMINI_API_KEY` in the process environment and optionally set `GEMINI_MODEL`. Run `npm run ai:smoke`. This separate Node command sends one synthetic request to Google, uses API quota and prints only PASS or FAIL with the HTTP status. It refuses to run without a key. Keep secrets out of files and shell history.
 
@@ -145,7 +152,7 @@ For a live schema check, set `GEMINI_API_KEY` in the process environment and opt
 - [ ] **Popup & Profile Switcher**: Open popup, switch profiles, verify active selection persists across reopen.
 - [ ] **One-Click Fill & Summary**: Click **Fill this page** on `test-form.html`. Verify:
   - First Name, Last Name, Email, Confirm Email, Country Code (`+91`), 10-digit Mobile, DOB, City, Pincode, Country, Education fields, Experience fields, Skills, Relocate radio, and `"I currently work here"` checkbox all fill.
-  - React controlled input (`LinkedIn Profile URL`) displays `"Controlled state synced: ..."`.
+  - The LinkedIn field updates its input-event indicator. This checks native event handling only.
   - Open Shadow DOM field (`GitHub Profile`) fills.
   - Gender and Work Authorization fill from the saved profile. Criminal history stays empty and red.
   - Embedded `<iframe>` (`Preferred Work Location`) fills (`all_frames` + `match_about_blank`).

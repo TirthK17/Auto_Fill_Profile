@@ -710,14 +710,23 @@
     return { entries, fileInputs, skippedHidden };
   }
 
+  function focusForFill(el) {
+    // Native focus/blur already dispatch their bubbling counterparts in a focused tab.
+    try { el.focus?.({preventScroll:true}); } catch { /* use fallback below */ }
+    if (getDeepActiveElement() !== el || !document.hasFocus()) {
+      el.dispatchEvent(new FocusEvent("focusin",{bubbles:true,composed:true}));
+    }
+  }
+
+  function blurAfterFill(el) {
+    const native = getDeepActiveElement() === el && document.hasFocus();
+    el.blur?.();
+    if (!native) el.dispatchEvent(new FocusEvent("focusout",{bubbles:true,composed:true}));
+  }
+
   function dispatchKeyAndInputEvents(el, valueStr) {
     const lastChar = valueStr ? valueStr.slice(-1) : "";
-    try {
-      el.focus?.({ preventScroll: true });
-    } catch (_) {
-      // Ignore focus errors
-    }
-    el.dispatchEvent(new FocusEvent("focus", { bubbles: false }));
+    if (getDeepActiveElement() !== el) focusForFill(el);
     el.dispatchEvent(
       new KeyboardEvent("keydown", {
         bubbles: true,
@@ -745,7 +754,7 @@
       })
     );
     el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-    el.dispatchEvent(new FocusEvent("blur", { bubbles: false }));
+    blurAfterFill(el);
   }
 
   function setNativeValue(el, value) {
@@ -758,13 +767,6 @@
         : HTMLInputElement.prototype;
 
     const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
-    if (el._valueTracker && typeof el._valueTracker.setValue === "function") {
-      try {
-        el._valueTracker.setValue("__autofill_prev__");
-      } catch (_) {
-        // Ignore
-      }
-    }
     if (descriptor && typeof descriptor.set === "function") {
       descriptor.set.call(el, strVal);
     } else {
@@ -774,9 +776,7 @@
 
   function fillNativeTextOrTextarea(el, value) {
     const strVal = String(value);
-    try {
-      el.focus?.({ preventScroll: true });
-    } catch (_) {}
+    focusForFill(el);
     setNativeValue(el, strVal);
     dispatchKeyAndInputEvents(el, strVal);
     // Native controls can reject an incompatible value, such as an invalid date.
@@ -792,15 +792,12 @@
     const best = index === null ? globalThis.AutofillMatcher.findBestOptionMatch(value, options) : {index};
     if (!best) return false;
 
-    try {
-      el.focus?.({ preventScroll: true });
-    } catch (_) {}
-    el.dispatchEvent(new FocusEvent("focus", { bubbles: false }));
+    focusForFill(el);
     // Setting value again would select the first duplicate, not the matched label.
     el.selectedIndex = best.index;
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-    el.dispatchEvent(new FocusEvent("blur", { bubbles: false }));
+    blurAfterFill(el);
     return true;
   }
 
@@ -869,38 +866,20 @@
   }
 
   function collectVisibleDropdownOptions(triggerEl) {
-    const roots = [document];
     const root = getRootNodeSafe(triggerEl);
-    if (root && root !== document) roots.push(root);
-
-    const controlledId =
-      triggerEl.getAttribute("aria-controls") || triggerEl.getAttribute("aria-owns");
+    const controlled = triggerEl.getAttribute("aria-controls") || triggerEl.getAttribute("aria-owns");
+    const container = triggerEl.closest(".field, .form-group, .combobox-wrap") || triggerEl.parentElement;
+    const lists = controlled
+      ? controlled.trim().split(/\s+/).map(id => root.getElementById(id) || document.getElementById(id))
+      : Array.from(container?.querySelectorAll('[role="listbox"]') || []);
+    const visible = lists.filter(list => list && isElementVisible(list));
+    // Never guess between multiple unrelated popup lists.
+    if (!controlled && visible.length !== 1) return [];
     const optionEls = [];
-    const seen = new Set();
-
-    const addOption = (node) => {
-      if (!node || seen.has(node) || isUiOwned(node)) return;
-      if (!isElementVisible(node, false)) return;
-      seen.add(node);
-      optionEls.push(node);
-    };
-
-    if (controlledId) {
-      for (const r of roots) {
-        const listEl = r.getElementById ? r.getElementById(controlledId) : null;
-        if (listEl) {
-          listEl
-            .querySelectorAll('[role="option"], [data-value], li, div[tabindex]')
-            .forEach(addOption);
-        }
-      }
-    }
-
-    if (optionEls.length === 0) {
-      for (const r of roots) {
-        r.querySelectorAll(
-          '[role="listbox"] [role="option"], [role="option"], [class*="react-select"] [class*="option"], [class*="-option"]'
-        ).forEach(addOption);
+    for (const list of visible) {
+      const selector = controlled ? '[role="option"],[data-value],li' : '[role="option"]';
+      for (const node of list.querySelectorAll(selector)) {
+        if (isElementVisible(node) && !unsafeClick(node)) optionEls.push(node);
       }
     }
 
@@ -1101,8 +1080,7 @@
     if (entry.el.matches("select") && !isSelectUnfilled(entry.el)) return;
     if (entry.kind === "custom-combobox") {
       const el = entry.el;
-      const list = getRootNodeSafe(el).getElementById(el.getAttribute("aria-controls") || el.getAttribute("aria-owns"));
-      d.options = collectVisibleDropdownOptions(el).filter(o => (list || el).contains(o.el) && o.el.matches('[role="option"]'));
+      d.options = collectVisibleDropdownOptions(el);
     }
     if (d.options) {
       d.options = d.options.map(o => ({...o,disabled:o.disabled ||

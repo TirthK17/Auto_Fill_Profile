@@ -95,7 +95,24 @@ async function run() {
       assert.equal(await page.getAttribute("#conviction", "data-autofill-highlight"), "missed");
       assert.equal(await page.locator("#eventLog").evaluate((el) => el.textContent.includes("ALERT")), false);
     };
+    await page.evaluate(() => {
+      const decoy = document.createElement("button");
+      decoy.type = "button";
+      decoy.className = "unrelated-option";
+      decoy.textContent = "Authorized - No sponsorship needed";
+      decoy.onclick = () => { document.body.dataset.decoy = "clicked"; };
+      document.body.append(decoy);
+      const input = document.getElementById("first_name");
+      for (const type of ["focus","focusin","focusout"]) {
+        input.addEventListener(type,()=>{ input.dataset[type] = String(Number(input.dataset[type] || 0)+1); });
+      }
+    });
     const baseline = await fill();
+    assert.equal(await page.getAttribute("body","data-decoy"),null);
+    for (const type of ["focus","focusin","focusout"]) {
+      assert.equal(await page.getAttribute("#first_name","data-"+type),"1");
+    }
+    assert.match(await page.textContent("#workAuthCombo"),/Authorized/);
     assert.ok(baseline.ok);
     console.log("Deterministic fills",baseline.filled);
     assert.equal(baseline.filled,20);
@@ -307,6 +324,27 @@ async function run() {
     await page.evaluate(()=>document.getElementById("gender").replaceChildren(...["","Male","Female","Other"].map(s=>new Option(s,s))));
     await fill();
     assert.equal(await page.inputValue("#gender"),"Other");
+    for (const [gender, labels, expected] of [
+      ["Male",["Male","Female","Other","Prefer not to disclose"],"Male"],
+      ["Female",["Man","Woman","Non-binary"],"Woman"],
+      ["Prefer not to say",["Male","Female","Prefer not to disclose"],"Prefer not to disclose"]
+    ]) {
+      await options.evaluate(async value => {
+        const storage = globalThis.AutofillStorage;
+        const profiles = await storage.getProfiles();
+        profiles[0].personal.gender = value;
+        profiles[0].preferences.workAuthorization = "Requires visa sponsorship";
+        await storage.saveProfiles(profiles);
+      }, gender);
+      await page.reload();
+      await page.evaluate(values => document.getElementById("gender").replaceChildren(
+        ...["",...values].map(label => new Option(label,label))
+      ),labels);
+      await fill();
+      assert.equal(await page.inputValue("#gender"),expected);
+      assert.ok(await page.isChecked('[name="require_visa_sponsorship"][value="yes"]'));
+    }
+    assert.equal(outbound.length,off);
     console.log("Popup page, cache, auto drafts, cap and disabling passed.");
   } finally {
     if (ctx) await ctx.close();

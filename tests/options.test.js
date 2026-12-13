@@ -278,6 +278,22 @@ async function setupOptionsTestEnv(seed = {}, options = {}) {
   };
 }
 
+it("cancelling deletion preserves a profile, answer and application", async () => {
+  const env = await setupOptionsTestEnv({
+    profiles:[{id:"one"},{id:"two"}],settings:{activeProfileId:"one"},
+    answers:[{id:"a",question:"Why?",answer:"Because"}],
+    applications:[{id:"b",company:"Example",role:"Engineer",status:"Applied"}]
+  },{confirmResult:false});
+  const get = id => env.elementsById.get(id);
+  await get("delProfileBtn").dispatchEvent("click");
+  await get("answersList").children[0].children[2].children[1].dispatchEvent("click");
+  await get("trackerTableBody").children[0].children[6].children[0].dispatchEvent("click");
+  assert.equal(env.confirmCalls.length,3);
+  assert.equal(env.db.profiles.length,2);
+  assert.equal(env.db.answers.length,1);
+  assert.equal(env.db.applications.length,1);
+});
+
 it("choice controls preserve legacy strings across rendering and unrelated edits", async () => {
   const profile = {id:"old",personal:{gender:"male",country:"Indian"},preferences:{noticePeriod:"45 days",workAuthorization:"Custom authorization",discoverySource:"LinkedIn"}};
   const env = await setupOptionsTestEnv({profiles:[profile],settings:{activeProfileId:"old"}});

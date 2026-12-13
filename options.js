@@ -764,6 +764,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (state.profiles.length <= 1) return;
     const idx = state.profiles.findIndex((p) => p.id === editingProfileId);
     if (idx === -1) return;
+    if (!window.confirm("Delete this profile and all its saved details?")) return;
     state.profiles.splice(idx, 1);
     editingProfileId = state.profiles[0].id;
     const res = await storage.saveProfiles(state.profiles);
@@ -938,6 +939,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       delBtn.className = "btn btn-danger-outline btn-sm";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
+        if (!window.confirm("Delete this saved answer?")) return;
         state.answers = state.answers.filter((a) => a.id !== item.id);
         state.answers = await storage.saveAnswers(state.answers);
         renderAnswers();
@@ -1071,6 +1073,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       delBtn.className = "btn btn-danger-outline btn-sm";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
+        if (!window.confirm("Delete this application from the tracker?")) return;
         state.applications = await storage.deleteApplicationById(app.id);
         renderTracker();
         setSaveStatus("Saved ✓", "saved");

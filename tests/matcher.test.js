@@ -4,6 +4,13 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const matcher = require("../shared/matcher.js");
 
+it("prototype names cannot become autocomplete mapping keys",()=>{
+  for (const autocomplete of ["constructor","__proto__"]) {
+    const [m] = matcher.matchFields([{autocomplete,labelText:"First name"}],{personal:{firstName:"A"}});
+    assert.equal(m.key,"personal.firstName");
+  }
+  assert.equal(matcher.normalizeText("items[1]"),"items 1");
+});
 it("maps profile choices to available options and flips sponsorship polarity", () => {
   for (const [gender,choices,expected] of [
     ["Male",["Male","Female","Other","Prefer not to disclose"],"Male"],

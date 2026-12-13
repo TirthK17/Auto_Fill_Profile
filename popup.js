@@ -95,7 +95,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   let activeTab = null;
 
   if (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")) {
-    shortcutHint.textContent = "Cmd+Shift+F";
+    shortcutHint.textContent = "Control+Shift+F";
   }
 
   let bannerTimer;
