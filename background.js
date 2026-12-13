@@ -368,6 +368,8 @@
 
     const missedSet = new Set();
     for (const r of frameResponses) {
+      summary.aiEnabled ||= Boolean(r.aiEnabled);
+      summary.aiAssisted = (summary.aiAssisted || 0) + Number(r.aiAssisted || 0);
       summary.filled += Number(r.filled || 0);
       summary.unsure += Number(r.unsure || 0);
       summary.missed += Number(r.missed || 0);
@@ -449,6 +451,8 @@
             if (!mergedLastSummary) {
               mergedLastSummary = { ...val.lastSummary, missedLabels: [...(val.lastSummary.missedLabels || [])] };
             } else {
+              mergedLastSummary.aiEnabled ||= Boolean(val.lastSummary.aiEnabled);
+              mergedLastSummary.aiAssisted = (mergedLastSummary.aiAssisted || 0) + Number(val.lastSummary.aiAssisted || 0);
               mergedLastSummary.filled += Number(val.lastSummary.filled || 0);
               mergedLastSummary.unsure += Number(val.lastSummary.unsure || 0);
               mergedLastSummary.missed += Number(val.lastSummary.missed || 0);

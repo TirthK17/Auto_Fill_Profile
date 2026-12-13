@@ -116,7 +116,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const unsure = Number(summary.unsure || 0);
     const missed = Number(summary.missed || 0);
 
-    summaryHeadline.textContent = `Filled ${filled}, Unsure ${unsure}, Missed ${missed}`;
+    summaryHeadline.textContent = `Filled ${filled}${summary.aiEnabled ? `, AI-assisted ${summary.aiAssisted || 0}` : ""}, Unsure ${unsure}, Missed ${missed}`;
     pillFilled.textContent = `Filled ${filled}`;
     pillUnsure.textContent = `Unsure ${unsure}`;
     pillMissed.textContent = `Missed ${missed}`;
@@ -186,6 +186,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   try {
+    if ((await globalThis.AutofillStorage.getAiConfig()).enabled) document.querySelector(".brand-title").append(" ? AI on");
     const tabs = await callAsync(api.tabs, "query", { active: true, currentWindow: true });
     activeTab = Array.isArray(tabs) ? tabs[0] || null : null;
     logDate.value = globalThis.AutofillStorage.todayLocal();
@@ -246,7 +247,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         showBanner(res?.error || "Could not fill fields on this page.", "error");
       } else {
         renderSummary(res);
-        if (res.filled === 0 && res.unsure === 0 && res.missed === 0) {
+        if (!res.aiAssisted && res.filled === 0 && res.unsure === 0 && res.missed === 0) {
           showBanner("No matching empty fields found. Check your profile details in Options.", "info");
         }
       }

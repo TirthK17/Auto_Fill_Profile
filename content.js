@@ -131,7 +131,7 @@
           }
           const st = window.getComputedStyle(cur);
           if (
-            st.display === "none" ||
+            st.opacity === "0" || st.display === "none" ||
             st.visibility === "hidden" ||
             st.visibility === "collapse"
           ) {
@@ -220,7 +220,7 @@
     try {
       const clone = node.cloneNode(true);
       const noisy = clone.querySelectorAll
-        ? clone.querySelectorAll("select, script, style, noscript, svg")
+        ? clone.querySelectorAll("input, textarea, [hidden], [aria-hidden=true], select, script, style, noscript, svg")
         : [];
       for (const item of noisy) {
         item.remove();
@@ -432,7 +432,6 @@
         const groupName = el.name || el.id || `anon_${entries.length}`;
         const formKey = el.form ? el.form : root;
         // Build unique per-root key using WeakMap or index fallback
-        const groupKey = `${groupName}`;
         const radiosInGroup = Array.from(
           (formKey.querySelectorAll ? formKey : document).querySelectorAll(
             `input[type="radio"][name="${
@@ -576,7 +575,7 @@
             ? Array.from(el.options).map((o) => ({
                 value: o.value,
                 text: o.text,
-                disabled: o.disabled
+                disabled: o.disabled || o.hidden || o.matches(":disabled")
               }))
             : undefined;
 
@@ -793,13 +792,13 @@
     return el.value !== "";
   }
 
-  function fillSelectElement(el, value) {
+  function fillSelectElement(el, value, index = null) {
     const options = Array.from(el.options).map((o) => ({
       value: o.value,
       text: o.text,
       disabled: o.disabled
     }));
-    const best = globalThis.AutofillMatcher.findBestOptionMatch(value, options);
+    const best = index === null ? globalThis.AutofillMatcher.findBestOptionMatch(value, options) : {index};
     if (!best) return false;
 
     try {
@@ -814,8 +813,8 @@
     return true;
   }
 
-  function fillRadioGroup(entry, value) {
-    const best = globalThis.AutofillMatcher.findBestOptionMatch(
+  function fillRadioGroup(entry, value, index = null) {
+    const best = index !== null ? {option:entry.descriptor.options[index]} : globalThis.AutofillMatcher.findBestOptionMatch(
       value,
       entry.descriptor.options
     );
@@ -1010,6 +1009,7 @@
           el.style.outlineOffset = saved.outlineOffset;
           el.style.boxShadow = saved.boxShadow;
           el.removeAttribute("data-autofill-highlight");
+          el.removeAttribute("data-autofill-source");
         }
       } catch (_) {
         // Element may have been detached
@@ -1036,6 +1036,7 @@
           el.style.outlineOffset = entry.outlineOffset;
           el.style.boxShadow = entry.boxShadow;
           el.removeAttribute("data-autofill-highlight");
+          el.removeAttribute("data-autofill-source");
         } catch (_) {}
         highlightedMap.delete(el);
       };
@@ -1075,7 +1076,88 @@
     return raw.replace(/\*+$/, "").replace(/\s+/g, " ").trim().slice(0, 60);
   }
 
-  async function fillMatchedEntries(entries, profile, settings, processedSet = null) {
+  const ai = globalThis.AutofillAI;
+
+  function pageJob() {
+    const heading = cleanElementText(document.querySelector("h1,h2"),100);
+    const url = location.origin + location.pathname;
+    return ai.job({...globalThis.AutofillMatcher.extractJobContext(document.title,url,heading),heading,url});
+  }
+
+  function safeEntry(entry) {
+    const {el,descriptor:d} = entry;
+    return !ai.blocked({...d,hasValue:false}) && isElementVisible(el) &&
+      !el.closest('[aria-hidden="true"],[inert]') && !el.matches('button[type=submit],button:not([type]),input[type=submit]') &&
+      (!entry.innerInput || !ai.blocked(buildQuickDescriptorForElement(entry.innerInput)));
+  }
+
+  function describe(entry,id) {
+    if (!entry || !safeEntry(entry) || entry.descriptor.hasValue) return;
+    const d = {...entry.descriptor,kind:entry.kind,id};
+    if (entry.kind === "custom-combobox") {
+      const el = entry.el;
+      const list = getRootNodeSafe(el).getElementById(el.getAttribute("aria-controls") || el.getAttribute("aria-owns"));
+      d.options = collectVisibleDropdownOptions(el).filter(o => (list || el).contains(o.el) && o.el.matches('[role="option"]'));
+    }
+    if (d.options) {
+      d.options = d.options.map(o => ({...o,disabled:o.disabled ||
+        (o.el && !isElementVisible(o.el)) || (entry.kind === "select" && !o.value)}));
+    }
+    const field = ai.fields([d])[0];
+    if (!field || (d.options && !field.options.length)) return;
+    return {field,options:d.options};
+  }
+
+  function markAi(el) {
+    el.dataset.autofillSource = "ai";
+    highlightElement(el,"unsure");
+  }
+
+  function applyMapping(entry,field,result) {
+    const current = describe(entry,field.id);
+    if (!current || JSON.stringify(current.field) !== JSON.stringify(field)) return false;
+    const {el,kind} = entry;
+    const {optionIndex:index,value} = result;
+    if (index !== null) {
+      if (!field.options.some(o => o.index === index)) return false;
+      if (kind === "select") return fillSelectElement(el,null,index);
+      const target = current.options[index].el;
+      if (!target || target.closest("a,button:not([type=button]),input[type=submit]") ||
+          /^(submit|next|continue)$/i.test(target.textContent.trim())) return false;
+      if (kind === "custom-combobox") {
+        target.click();
+        return true;
+      }
+      return fillRadioGroup(entry,null,index);
+    }
+    if (entry.descriptor.type === "checkbox") return fillCheckboxElement(el,value);
+    if (el.maxLength >= 0 && value.length > el.maxLength) return false;
+    if (kind === "contenteditable") {
+      insertTextIntoTarget(el,value);
+      return el.textContent === value;
+    }
+    return fillNativeTextOrTextarea(el,value);
+  }
+
+  function candidates(entries,matches,limit) {
+    const batch = [];
+    for (let i=0; i<entries.length && batch.length<limit; i++) {
+      const m = matches[i];
+      if (m.key != null || !["unmatched","missed","no_profile_value"].includes(m.action)) continue;
+      const desc = describe(entries[i],"f"+i);
+      if (desc) batch.push({el:entries[i].el,field:desc.field});
+    }
+    return batch;
+  }
+
+  function summaryText(res) {
+    return "Filled "+res.filled+(res.aiEnabled ? ", AI-assisted "+(res.aiAssisted || 0) : "")+
+      ", Unsure "+res.unsure+", Missed "+res.missed;
+  }
+
+  async function fillMatchedEntries(entries, profile, settings, processedSet, run) {
+    const {config,requestId} = run;
+    let aiAssisted = 0;
     const descriptors = entries.map((e) => e.descriptor);
     const matches = globalThis.AutofillMatcher.matchFields(descriptors, profile, settings);
 
@@ -1090,6 +1172,17 @@
       if (!entry || !entry.el) continue;
       if (processedSet && processedSet.has(entry.el)) continue;
 
+      if (ai.review(entry.descriptor) && !entry.descriptor.hasValue) {
+        missed++;
+        missedLabels.push(getFriendlyMissedLabel(entry.descriptor)+" (needs your review)");
+        highlightElement(entry.el,"missed");
+        processedSet.add(entry.el);
+        continue;
+      }
+      if (!safeEntry(entry)) {
+        processedSet.add(entry.el);
+        continue;
+      }
       if (m.action === "ignore" || m.action === "open_question") {
         if (processedSet) processedSet.add(entry.el);
         continue;
@@ -1158,10 +1251,34 @@
       }
     }
 
-    return { filled, unsure, missed, missedLabels };
+    if (config.enabled && run.calls < 3) {
+      const batch = candidates(entries,matches,config.maxFieldsPerRequest);
+      const job = pageJob();
+      entries.forEach(e => processedSet.add(e.el));
+      if (batch.length) {
+        run.calls++;
+        const response = await sendMessageAsync({action:"AI_FILL_FIELDS",requestId,job,
+          fields:batch.map(b => b.field)}).catch(() => null);
+        const fresh = new Map(scanPageFields().entries.map(e => [e.el,e]));
+        for (const {el,field} of batch) {
+          const result = response?.results?.find(r => r.id === field.id);
+          if (result && applyMapping(fresh.get(el),field,result)) {
+            aiAssisted++;
+            markAi(el);
+            if (field.isRequired) {
+              const index = missedLabels.indexOf(getFriendlyMissedLabel(fresh.get(el).descriptor));
+              if (index >= 0) { missed--; missedLabels.splice(index,1); }
+            }
+          } else if (!fresh.get(el)?.descriptor.hasValue && fresh.has(el)) {
+            highlightElement(el,"missed");
+          }
+        }
+      }
+    }
+    return { filled, aiAssisted, unsure, missed, missedLabels };
   }
 
-  function startDynamicObserver(profile, settings, processedSet) {
+  function startDynamicObserver(profile, settings, processedSet, run) {
     if (dynamicObserver) {
       dynamicObserver.disconnect();
       dynamicObserver = null;
@@ -1199,8 +1316,13 @@
               newEntries,
               profile,
               settings,
-              processedSet
+              processedSet, run
             );
+            if (run.config.enabled && lastSummary && run.requestId === lastHandledRequestId) {
+              for (const k of ["filled","aiAssisted","unsure","missed"]) lastSummary[k] += delta[k];
+              lastSummary.missedLabels.push(...delta.missedLabels);
+              if (delta.aiAssisted) showShadowToast(summaryText(lastSummary));
+            }
             if (settings.highlightFields && (delta.filled || delta.unsure || delta.missed)) {
               scheduleHighlightAutoClear();
             }
@@ -1259,18 +1381,21 @@
       const { entries, fileInputs } = scanPageFields();
       const processedSet = new WeakSet();
 
-      const res = await fillMatchedEntries(entries, profile, settings, processedSet);
+      const run = {config:await globalThis.AutofillStorage.getAiConfig(),requestId,calls:0};
+      const res = await fillMatchedEntries(entries, profile, settings, processedSet, run);
 
       if (settings.highlightFields && (res.filled || res.unsure || res.missed)) {
         scheduleHighlightAutoClear();
       }
 
-      startDynamicObserver(profile, settings, processedSet);
+      startDynamicObserver(profile, settings, processedSet, run);
 
       lastSummary = {
         ok: true,
         frameInstanceId: FRAME_INSTANCE_ID,
         filled: res.filled,
+        aiEnabled:run.config.enabled,
+        aiAssisted:res.aiAssisted,
         unsure: res.unsure,
         missed: res.missed,
         missedLabels: res.missedLabels,
@@ -1316,7 +1441,7 @@
 
       const tag = target.tagName?.toLowerCase() || "";
       const type = (target.type || "").toLowerCase();
-      if (["password", "hidden", "file", "submit", "button"].includes(type)) {
+      if (!isElementVisible(target) || ai.blocked({...buildQuickDescriptorForElement(target),autocomplete:target.autocomplete}) || ["password", "hidden", "file", "submit", "button"].includes(type)) {
         return { ok: false, error: "Cannot autofill this input type." };
       }
 
@@ -1750,7 +1875,7 @@
           const res = await sendMessageAsync({ action: "BG_FILL_ACTIVE_TAB" });
           if (res && res.ok) {
             const parts = [
-              `Filled ${Number(res.filled || 0)}, Unsure ${Number(res.unsure || 0)}, Missed ${Number(res.missed || 0)}`
+              summaryText(res)
             ];
             if (Number(res.fileInputCount || 0) > 0) {
               parts.push("Upload resume manually.");
@@ -1839,6 +1964,15 @@
   api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message !== "object") return false;
 
+    if (message.action === "CS_AI_PREVIEW") {
+      globalThis.AutofillStorage.getAllData().then(data => {
+        const profile = data.profiles.find(p => p.id === data.settings.activeProfileId) || data.profiles[0];
+        const {entries} = scanPageFields();
+        const matches = globalThis.AutofillMatcher.matchFields(entries.map(e => e.descriptor),profile,data.settings);
+        sendResponse({job:pageJob(),fields:candidates(entries,matches,100).map(b => b.field),questions:[]});
+      }).catch(() => sendResponse(null));
+      return true;
+    }
     if (message.action === "CS_FILL_FORM") {
       runAutofill(message.requestId)
         .then(sendResponse)
