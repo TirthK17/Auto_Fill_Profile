@@ -848,6 +848,7 @@
   }
 
   async function migrateAiConfig() {
+    if(typeof document!=="undefined" && !globalThis.AutofillBackground) return;
     const {aiConfig, aiSecret} = await callStorage("get", ["aiConfig","aiSecret"]);
     if (!aiConfig || !Object.hasOwn(aiConfig,"apiKey")) return;
     const legacy = typeof aiConfig.apiKey === "string" ? aiConfig.apiKey.trim() : "";

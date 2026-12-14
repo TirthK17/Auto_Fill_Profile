@@ -4,7 +4,7 @@
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
   },
   "name": "Job & Internship Autofill",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local autofill with optional Gemini assistance for job and internship applications across Chrome, Edge, Brave, Opera, and Firefox.",
   "icons": {
     "16": "icons/icon16.png",

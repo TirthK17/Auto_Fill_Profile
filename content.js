@@ -126,12 +126,12 @@
       let cur = el;
       while (cur) {
         if (cur.nodeType === 1) {
-          if (cur.hasAttribute("hidden") || cur.hasAttribute("inert")) {
+          if (cur.hasAttribute("hidden") || cur.hasAttribute("inert") || cur.getAttribute("aria-hidden")==="true") {
             return false;
           }
           const st = window.getComputedStyle(cur);
           if (
-            st.display === "none" ||
+            (cur!==el && st.opacity==="0") || st.display === "none" ||
             st.visibility === "hidden" ||
             st.visibility === "collapse"
           ) {
@@ -831,7 +831,7 @@
         return true;
       }
       const assocLabel = findAssociatedLabelElement(target);
-      if (assocLabel && !isElementVisible(target, false)) {
+      if (assocLabel && !unsafeClick(assocLabel) && !isElementVisible(target, false)) {
         assocLabel.click();
       } else {
         target.click();
@@ -866,7 +866,7 @@
     if (desired === null) return false;
     if (Boolean(el.checked) !== desired) {
       const assocLabel = findAssociatedLabelElement(el);
-      if (assocLabel && !isElementVisible(el, false)) {
+      if (assocLabel && !unsafeClick(assocLabel) && !isElementVisible(el, false)) {
         assocLabel.click();
       } else {
         el.click();
@@ -944,10 +944,10 @@
 
   function unsafeClick(el) {
     return Boolean(el.closest('a[href],button:not([type="button"]),input[type="submit"],input[type="image"],[disabled],[aria-disabled=true]')) ||
-      /^(submit|next|continue|apply)\b/i.test((el.getAttribute("aria-label")||el.textContent||"").trim());
+      [el.getAttribute("aria-label"),el.textContent].some(t=>/^(submit|next|continue|apply)\b/i.test((t||"").trim()));
   }
 
-  async function fillCustomCombobox(entry, value) {
+  async function fillCustomCombobox(entry, value, discovery=false) {
     if (unsafeClick(entry.el)) return false;
     const trigger = entry.el;
     try {
@@ -963,13 +963,18 @@
           : trigger.querySelector?.("input"));
 
       if (inputEl) {
+        if (!isElementVisible(inputEl) || ignored(buildQuickDescriptorForElement(inputEl)) || constraintError(inputEl,value)) return false;
         setNativeValue(inputEl, String(value));
         inputEl.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       }
 
       const options = await waitForDropdownOptions(trigger, 1500);
       const exact=inputEl && options.find(o=>!o.disabled && o.text.toLowerCase()===String(value).toLowerCase());
-      const best=inputEl ? exact && {option:exact} : globalThis.AutofillMatcher.findBestOptionMatch(value, options);
+      let best=inputEl && !discovery ? exact && {option:exact} : globalThis.AutofillMatcher.findBestOptionMatch(value, options);
+      if (discovery && (!best || /^other\s*[:\-]/i.test(value))) {
+        best=globalThis.AutofillMatcher.findBestOptionMatch("Other",options);
+        entry.otherSelected=Boolean(best);
+      }
       if(inputEl && !best && inputEl.value===String(value)){entry.unconfirmed=true;return true;}
 
       if (best && best.option?.el) {
@@ -1086,9 +1091,9 @@
   function safeEntry(entry) {
     const {el,descriptor:d} = entry;
     if (el.matches("input,textarea,select") && (el.disabled || el.readOnly || (el.tagName === "INPUT" && el.type !== d.type))) return false;
-    return !ignored(d) && isElementVisible(el, true) &&
+    return !ignored(d) && (!el.matches("input,select,textarea") || !ignored(buildQuickDescriptorForElement(el))) && isElementVisible(el, true) &&
       !el.closest('[aria-hidden="true"],[inert]') && !el.matches('button[type=submit],button:not([type]),input[type=submit]') &&
-      (!entry.innerInput || !ignored(buildQuickDescriptorForElement(entry.innerInput)));
+      (!entry.innerInput || (isElementVisible(entry.innerInput) && !ignored(buildQuickDescriptorForElement(entry.innerInput))));
   }
 
   function describe(entry,id,overwrite=false) {
@@ -1142,10 +1147,11 @@
     return fillNativeTextOrTextarea(el,value);
   }
 
-  function candidates(entries,matches,limit,unavailable = [],overwrite=false) {
+  function candidates(entries,matches,limit,unavailable = [],overwrite=false,submitted) {
     const batch = [];
     for (let i=0; i<entries.length && batch.length<limit; i++) {
       const m = matches[i];
+      if (submitted?.has(entries[i].el)) continue;
       if (m.key != null || !["unmatched","missed","no_profile_value"].includes(m.action)) continue;
       const desc = describe(entries[i],"f"+i,overwrite);
       if (desc) batch.push({el:entries[i].el,field:desc.field});
@@ -1175,7 +1181,7 @@
     return questionFor(scanPageFields().entries.find(e => e.el === el));
   }
 
-  let historyEntries=[], savedAnswers=[];
+  let historyEntries=[], savedAnswers=[], allowOverwrite=false;
   function capture(entry) {
     const el=entry.innerInput || entry.el;
     const radios=entry.radioElements || (entry.kind==="aria-radiogroup" ? entry.descriptor.options.map(o=>o.el) : null);
@@ -1243,12 +1249,13 @@
       const m = matches[i];
       const entry = entries[i];
       if (!entry || !entry.el) continue;
+      if (run.requestId!==lastHandledRequestId) break;
       if (processedSet && processedSet.has(entry.el)) continue;
 
       const row={label:getFriendlyMissedLabel(entry.descriptor),kind:entry.kind==="native"?entry.descriptor.type:entry.kind,key:m.key||"",action:"left-for-you",reason:"No confident match"};
       run.report.push(row);
       run.rows.set(entry.el,row);
-      if (ai.needsReview(m) || (entry.descriptor.type==="checkbox" && /consent|agree|terms/i.test(entry.descriptor.labelText))) {
+      if (m.ignoreReason==="consent_checkbox" || ai.needsReview(m) || (entry.descriptor.type==="checkbox" && /consent|agree|terms/i.test(entry.descriptor.labelText))) {
         row.reason="Personal decision";
         leftForYou++;
         highlightElement(entry.el,"missed");
@@ -1267,7 +1274,9 @@
         continue;
       }
 
-      if (m.action === "missed" && m.key) {
+      if (m.key && !entry.descriptor.hasValue && (m.action==="missed" ||
+          (m.action==="no_profile_value" && entry.descriptor.tagName!=="textarea" && !entry.descriptor.skillGroup &&
+          !(m.key==="experience.endDate" && profile.experience[m.sectionIndex]?.current)))) {
         Object.assign(row,{action:"missed",reason:"Missing or invalid profile value"});
         if (!entry.descriptor.hasValue) {
           missed += 1;
@@ -1286,7 +1295,9 @@
       }
 
       // Skip already-populated fields unless overwriteExisting is enabled
-      if (entry.descriptor.hasValue && !settings.overwriteExisting) {
+      if (!settings.overwriteExisting && (entry.descriptor.hasValue ||
+          (entry.el.matches("textarea,input:not([type=checkbox]):not([type=radio])") && entry.el.value.trim()) ||
+          (entry.kind==="select" && !isSelectUnfilled(entry.el)))) {
         row.reason="Existing value preserved";
         if (processedSet) processedSet.add(entry.el);
         continue;
@@ -1294,15 +1305,14 @@
 
       const remember=capture(entry);
       let success = false;
-      if (m.key==="preferences.discoverySource" && entry.descriptor.options &&
-          !globalThis.AutofillMatcher.findBestOptionMatch(m.value,entry.descriptor.options)) {
-        const other=entries[i+1];
-        if (other && other.el.matches('input[type=text],input:not([type])') &&
-            /other|specify/i.test([other.descriptor.ariaLabel,other.descriptor.labelText,other.descriptor.placeholder].join(" ")) &&
-            entry.descriptor.options.some(o=>/^other$/i.test(o.text))) {
-          Object.assign(matches[i+1],{key:m.key,value:String(m.value).replace(/^other\s*[:\-]\s*/i,""),action:"fill",confidence:"high"});
-          m.value="Other";
-        }
+      const discovery=m.key==="preferences.discoverySource";
+      const custom=discovery ? String(m.value).replace(/^other\s*[:\-]\s*/i,"") : "";
+      const choices=entry.descriptor.options;
+      if (discovery && choices && choices.some(o=>/^other$/i.test(o.text)) &&
+          (custom!==m.value || !globalThis.AutofillMatcher.findBestOptionMatch(m.value,choices))) {
+        m.value="Other";
+      } else if (discovery && entry.kind==="native") {
+        m.value=custom;
       }
       try {
         if (entry.kind === "select") {
@@ -1310,7 +1320,7 @@
         } else if (entry.kind === "radio-group" || entry.kind === "aria-radiogroup") {
           success = fillRadioGroup(entry, m.value);
         } else if (entry.kind === "custom-combobox") {
-          success = await fillCustomCombobox(entry, m.value);
+          success = await fillCustomCombobox(entry, m.value, discovery);
           if(entry.unconfirmed) m.confidence="unsure";
         } else if (entry.kind === "contenteditable") {
           entry.el.focus?.({ preventScroll: true });
@@ -1340,6 +1350,20 @@
           if (settings.highlightFields) highlightElement(entry.el, "filled");
         }
         await randomFieldDelay();
+        // The Other input may only become visible after the choice event.
+        if (discovery && (m.value==="Other" || entry.otherSelected) && custom.toLowerCase()!=="other") {
+          const fresh=scanPageFields().entries;
+          const pos=fresh.findIndex(e=>e.el===entry.el);
+          const other=pos>=0 && fresh[pos+1];
+          if (other && other.el.matches('input[type=text],input:not([type])') && safeEntry(other) &&
+              !ai.review(other.descriptor) && /other|specify/i.test(getFriendlyMissedLabel(other.descriptor))) {
+            if(entries[i+1]?.el!==other.el) {
+              entries.splice(i+1,0,other);
+              matches.splice(i+1,0,{desc:other.descriptor});
+            }
+            Object.assign(matches[i+1],{key:m.key,value:custom,action:"fill",confidence:"high"});
+          }
+        }
       } else {
         Object.assign(row,{action:"missed",reason:constraintError(entry.el,m.value)||"Control rejected value or no matching option"});
         missed += 1;
@@ -1350,7 +1374,12 @@
 
     if (config.enabled && run.calls < 3 && requestId === lastHandledRequestId) {
       const unavailable = [];
-      const batch = candidates(entries,matches,config.maxFieldsPerRequest,unavailable,settings.overwriteExisting);
+      const batch = candidates(entries,matches,config.maxFieldsPerRequest,unavailable,settings.overwriteExisting,run.submitted);
+      for(const item of batch) run.submitted.add(item.el);
+      for(const entry of unavailable){
+        run.submitted.add(entry.el);
+        run.rows.get(entry.el).reason="AI skipped because options were not visible";
+      }
       aiSkippedOptions = unavailable.length;
       const job = pageJob();
       entries.forEach(e => processedSet.add(e.el));
@@ -1375,6 +1404,11 @@
               if (index >= 0) { missed--; missedLabels.splice(index,1); }
             }
           } else if (!fresh.get(el)?.descriptor.hasValue && fresh.has(el)) {
+            if (result) {
+              Object.assign(run.rows.get(el),{action:"missed",reason:"AI mapping could not be applied"});
+              missed++;
+              missedLabels.push(getFriendlyMissedLabel(fresh.get(el).descriptor));
+            }
             highlightElement(el,"missed");
           }
         }
@@ -1398,6 +1432,7 @@
               continue;
             }
           }
+          Object.assign(run.rows.get(el),{action:"missed",reason:"No supported draft"});
           highlightElement(el,"missed");
           missed++;
           missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
@@ -1433,7 +1468,7 @@
           const { entries } = scanPageFields();
           const newEntries = entries.filter((e) => !processedSet.has(e.el));
           if (!newEntries.length) return;
-          const delta = await fillMatchedEntries(newEntries, profile, settings, processedSet, run);
+          const delta = await fillMatchedEntries(entries, profile, settings, processedSet, run);
           if (lastSummary && run.requestId === lastHandledRequestId) {
             for (const k of ["filled","leftForYou","aiAssisted","aiSkippedOptions","skippedSafety","unsure","missed"]) lastSummary[k] += delta[k];
             lastSummary.missedLabels.push(...delta.missedLabels);
@@ -1452,7 +1487,7 @@
     dynamicObserver = new MutationObserver((mutations) => {
       const hasAddedElements = mutations.some(
         (m) =>
-          m.type === "childList" &&
+          m.type === "attributes" || m.type === "childList" &&
           Array.from(m.addedNodes).some(
             (node) => node.nodeType === 1 && !isUiOwned(node)
           )
@@ -1460,7 +1495,7 @@
       if (hasAddedElements) scheduleScan();
     });
 
-    dynamicObserver.observe(rootTarget, { childList: true, subtree: true });
+    dynamicObserver.observe(rootTarget, { childList: true, subtree: true, attributes:true, attributeFilter:["hidden","aria-hidden"] });
     if (run.config.enabled) scheduleScan();
 
     dynamicObserverTimerId = setTimeout(() => {
@@ -1488,7 +1523,9 @@
       if(!group || seen.has(group)) continue;
       seen.add(group);
       const count=()=>Array.from((section||document).querySelectorAll("input,select,textarea")).filter(el=>el.name.startsWith(group+"[")).map(el=>el.name.split("]")[0]);
-      const existing=Math.max(1,new Set(count()).size);
+      const fields=scanPageFields().entries.filter(e=>!section || section.contains(e.el));
+      const matches=globalThis.AutofillMatcher.matchFields(fields.map(e=>e.descriptor),profile,settings);
+      const existing=Math.max(1,new Set(count()).size,...matches.filter(m=>m.key?.startsWith(group+".")).map(m=>m.sectionIndex+1));
       for(let i=existing;i<(profile[group]?.length||0);i++){
         if(!button.isConnected || button.form || button.closest("form") || unsafeClick(button) || button.textContent.trim()!==label || !isElementVisible(button)) break;
         const previous=scanPageFields().entries.length;
@@ -1529,6 +1566,7 @@
       const data=await sendMessageAsync({action:"BG_FILL_DATA",requestId});
       if(!data) throw Error("Local storage unavailable. Retry Fill.");
       const {profile,settings}=data;
+      allowOverwrite=settings.overwriteExisting;
       savedAnswers=await sendMessageAsync({action:"BG_ANSWERS",requestId})||[];
 
       clearAllHighlights();
@@ -1540,7 +1578,7 @@
       const report=fileInputs.map(el=>({label:getLabelText(el)||"Upload",kind:"file",key:"",action:"skipped-safety",reason:"Manual upload"}));
       report.push(...added);
       for(let i=0;i<skippedHidden;i++) report.push({label:"Hidden or protected field",kind:"hidden",key:"",action:"skipped-safety",reason:"Excluded control"});
-      const run = {report,rows:new WeakMap(),config:await getAiPublicConfig().catch(() => ({enabled:false})),requestId,calls:0};
+      const run = {report,submitted:new WeakSet(),rows:new WeakMap(),config:await getAiPublicConfig().catch(() => ({enabled:false})),requestId,calls:0};
       const res = await fillMatchedEntries(entries, profile, settings, processedSet, run);
 
       if (res.aiAssisted || (settings.highlightFields && (res.filled || res.unsure || res.missed))) {
@@ -1596,7 +1634,7 @@
         (lastContextTarget && lastContextTarget.isConnected ? lastContextTarget : null) ||
         getDeepActiveElement();
 
-      if (!target || isUiOwned(target)) {
+      if (!target || isUiOwned(target) || !target.matches("textarea,select,input[type=text],input:not([type]),input[type=email],input[type=tel],input[type=url],[contenteditable=true]")) {
         return { ok: false, error: "No editable field selected." };
       }
 
@@ -1913,7 +1951,11 @@
         status.textContent = "Check the limit and make sure the question is still empty.";
         return;
       }
+      const entry=scanPageFields().entries.find(e=>e.el===target);
+      if(!entry || !safeEntry(entry)) return;
+      const remember=capture(entry);
       insertTextIntoTarget(target,preview.value);
+      remember();
       markAi(target);
       removeAnswerPickerUi();
     };
@@ -2017,7 +2059,11 @@
 
         btn.append(qEl, prevEl);
         btn.addEventListener("click", () => {
+          const current=scanPageFields().entries.find(e=>e.el===targetEl);
+          if(!current || !safeEntry(current) || (current.descriptor.hasValue && !allowOverwrite)) return;
+          const remember=capture(current);
           insertTextIntoTarget(targetEl, resolvedAnswer);
+          remember();
           removeAnswerPickerUi();
         });
         list.appendChild(btn);
@@ -2071,7 +2117,7 @@
     };
   }
 
-  function showShadowToast(text) {
+  function showShadowToast(text,summary=lastSummary) {
     const shadow = ensureShadowUi();
     if (!shadow) return;
     if (toastTimerId) {
@@ -2083,12 +2129,12 @@
     toast.className = "af-toast";
     toast.setAttribute("role", "status");
     toast.textContent = text;
-    if (lastSummary && window.top===window) {
+    if (summary && window.top===window) {
       const details=document.createElement("details"), heading=document.createElement("summary");
       heading.textContent="Details";
       details.append(heading);
       details.ontoggle=()=>{if(details.open) clearTimeout(toastTimerId);};
-      for (const row of lastSummary.report) {
+      for (const row of summary.report) {
         const line=document.createElement("div");
         line.textContent=row.label+" - "+row.action+" ("+row.reason+")";
         details.append(line);
@@ -2126,7 +2172,9 @@
       const pill = document.createElement("div");
       pill.className = "af-pill af-autodetect";
 
-      const actionSpan = document.createElement("span");
+      const actionSpan = document.createElement("button");
+      actionSpan.type="button";
+      actionSpan.style.cssText="border:none;background:none;color:inherit;font:inherit;cursor:pointer";
       actionSpan.textContent = "Autofill Form";
       actionSpan.addEventListener("click", async () => {
         try {
@@ -2138,7 +2186,7 @@
             if (Number(res.fileInputCount || 0) > 0) {
               parts.push("Upload resume manually.");
             }
-            showShadowToast(parts.join(" · "));
+            showShadowToast(parts.join(" · "),res);
           } else {
             showShadowToast(res?.error || "Could not autofill this page.");
           }
@@ -2244,7 +2292,7 @@
 
     if(message.action==="CS_UNDO"){undoFill().then(sendResponse);return true;}
     if(message.action==="CS_SUMMARY"){
-      showShadowToast(summaryText(message.summary));
+      showShadowToast(summaryText(message.summary),message.summary);
       sendResponse({ok:true});
       return false;
     }

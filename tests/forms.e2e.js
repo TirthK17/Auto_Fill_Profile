@@ -81,6 +81,16 @@ async function run() {
       const [tab]=await globalThis.chrome.tabs.query({active:true,currentWindow:true});
       return globalThis.chrome.runtime.sendMessage({action,tabId:tab.id});
     },action);
+    await save({...profile,preferences:{discoverySource:"Local meetup",noticePeriod:"30 days"}});
+    await open("sources");
+    const sources=await send();
+    assert.equal(await page.inputValue("#custom"),"Local meetup");
+    assert.equal(await page.inputValue("#free"),"Local meetup");
+    assert.ok(await page.isChecked("[value=meetup]"));
+    assert.equal(await page.inputValue("[aria-label='First name']"),"");
+    assert.equal(await page.inputValue("[type=date]"),"");
+    assert.ok(sources.missedLabels.includes("Available from"));
+    assert.ok(await page.locator("#protected input").evaluateAll(els=>els.every(el=>el.type==="checkbox"?!el.checked:!el.value)));
     const year=new Date().getFullYear();
     const history={...profile,personal:{...profile.personal,middleName:"K"},education:[{...profile.education[0],gradYear:"2026-06",cgpa:"8.9/10"},{college:"Second"}],
       experience:[{company:"First",startDate:"2020-01-01",endDate:"2020-01-01"},{...profile.experience[0],startDate:(year-1)+"-01-01"}],projects:[{title:"Atlas"},{title:"Nova"}]};
@@ -118,6 +128,8 @@ async function run() {
         const repeated=await send();
         assert.deepEqual(await values(),[...expected,"Nova"]);
         assert.equal(repeated.report.filter(r=>r.kind==="button").length,1);
+        await send();
+        assert.deepEqual(await values(),[...expected,"Nova"]);
         await options.evaluate(()=>globalThis.AutofillStorage.saveSettings({addAnother:false}));
       }
       for(const frame of page.frames()){
@@ -223,6 +235,14 @@ async function run() {
     assert.equal(await page.inputValue("#q_why"),"");
     await clickShadow("Insert");
     assert.equal(await page.inputValue("#q_why"),"I worked at Acme Labs.");
+    await page.fill("#extra","Manual");
+    await send();
+    assert.equal(await page.inputValue("#extra"),"Manual");
+    await overwrite(true);
+    await send();
+    assert.equal(await page.inputValue("#extra"),"Vadodara");
+    await send("BG_UNDO");
+    assert.equal(await page.inputValue("#extra"),"Manual");
     assert.equal(unsafe,false);
     assert.deepEqual(errors,[]);
     console.log("Golden form",result.filled,"filled",result.unsure,"unsure",result.missed,"missed");

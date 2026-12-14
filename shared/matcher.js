@@ -44,7 +44,7 @@
     "turnstile",
     "credit card",
     "debit card",
-    "card number",
+    "cardholder","card holder","card name","payment card","card number",
     "card no",
     "cvv",
     "cvc",
@@ -1214,6 +1214,8 @@
    * Score a single field descriptor against every rule in FIELD_RULES.
    */
   function scoreDescriptor(desc) {
+    const explicit=normalizeText([desc.labelText,desc.ariaLabel,desc.ariaLabelledByText,desc.placeholder].join(" "));
+    if (/\b(preferred name|nickname|known as|name you go by|chosen name)\b/.test(explicit)) return {key:"personal.preferredName",score:90,confidence:"high"};
     const ac = String(desc?.autocomplete || "").toLowerCase().trim();
     if (ac && ac !== "off" && ac !== "on" && Object.hasOwn(AUTOCOMPLETE_MAP, ac)) {
       const mapped = AUTOCOMPLETE_MAP[ac];
@@ -1622,6 +1624,7 @@
       })?.text||String(years);
     }
     if (key === "personal.preferredName") return personal.preferredName || names.firstName;
+    if(key==="preferences.noticePeriod" && ["date","month"].includes(desc.type)) return "";
     if (key === "preferences.availableFrom") {
       const date=prefs.availableFrom;
       if (!date) return ["date","month"].includes(desc.type) ? "" : prefs.noticePeriod || "";
@@ -1688,7 +1691,7 @@
         // Flip polarity if the form specifically asks "Do you require visa sponsorship?"
         if (/\b(require|need|requiring|needing)\b.{0,24}\bsponsorship\b/.test(promptNorm)) {
           const valNorm = normalizeText(val);
-          if (valNorm.includes("no sponsorship") || valNorm === "yes" || valNorm.includes("authorized")) {
+          if (valNorm.includes("no sponsorship") || valNorm === "yes" || (/^authorized\b/.test(valNorm) && !/require|need sponsorship/.test(valNorm))) {
             return "No";
           }
           if (valNorm.includes("require") || valNorm.includes("need sponsorship")) {
@@ -1717,7 +1720,7 @@
       if (!item) return "";
       if (subKey === "current") return item.current;
       if (subKey === "startDate" || subKey === "endDate") {
-        if (subKey === "endDate" && item.current && !item.endDate) return "";
+        if (subKey === "endDate" && item.current) return "";
         return formatDateForInput(item[subKey], desc, settings?.dateFormat);
       }
       return item[subKey] || "";
@@ -1818,7 +1821,6 @@
       let sectionIndex = 0;
 
       if (group in groupState) {
-        const groupArray = Array.isArray(profile?.[group]) ? profile[group] : [];
         const explicitIdx = extractExplicitIndex(item.desc);
         const candidateIdx =
           explicitIdx !== null
@@ -1827,7 +1829,7 @@
               : Math.max(0, explicitIdx - 1)
             : null;
 
-        if (candidateIdx !== null && candidateIdx < groupArray.length) {
+        if (candidateIdx !== null && candidateIdx < (profile?.[group]?.length||0)) {
           sectionIndex = candidateIdx;
           groupState[group].index = sectionIndex;
           groupState[group].seenSubKeys.add(subKey);

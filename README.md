@@ -9,13 +9,13 @@ This Manifest V3 extension stores application details in your browser and fills 
 - **Multi-Profile Editor**: Manage separate profiles (e.g., *Internship*, *Full-time*) with personal details, schooling (10th/12th %), repeatable Education, Experience, and Projects sections, Skills chips, Links, and Job Preferences. Auto-saves locally with inline email, phone, and URL validation.
 - **Profile dropdowns** cover gender, work authorization, country, notice period and discovery source. Choose Other to enter a custom value. Existing custom entries remain editable. Local matching uses your saved gender and work authorization, including the reversed yes/no answer for questions about needing sponsorship.
 - **One-Click Multi-Frame Fill**: Trigger from the popup (**Fill this page**), keyboard shortcut (`Ctrl+Shift+F`, including Control on macOS), or right-click menu (**Fill form with my details**). Fills all accessible frames including same-origin `about:blank` iframes and open Shadow DOM fields.
-- **Framework-Friendly Engine**: Uses native property value setters and dispatches `focus`, `keydown`, `input`, `keyup`, `change`, and `blur` events for React, Angular, Vue, Workday, Greenhouse, Lever, Internshala, LinkedIn, Naukri, Google Forms, and Microsoft Forms.
+- **Controlled inputs** use native setters and dispatch input and change events. Tests use hand-written fixtures that imitate common application forms. Individual sites can reject changes or replace controls.
 - **Smart Highlighting & Summary**: Green outline = high-confidence fill, Yellow = unsure match, Red = missed or needs review. Auto-clears after 8 seconds, on field click, or via **Clear highlights**.
 - **Single-Field Context Submenu**: Right-click any input → **Fill this field with...** (Email, Phone, Full Name, First Name, Last Name, LinkedIn, GitHub).
-- **Saved Answers Picker**: Focus open-ended question textareas to insert reusable answers with `{company}` and `{role}` placeholders auto-detected from the page title.
+- **Saved Answers Picker**: Run Fill, then focus open-ended question textareas to insert reusable answers with `{company}` and `{role}` placeholders auto-detected from the page title.
 - **Application Tracker**: Log applications directly from the popup or manage them in Options with search, status filters, sorting, and CSV export.
 - **Backup & Restore**: Export/import all profiles, settings, answers, and applications as validated JSON with **Merge** or **Replace** options.
-- **Safety Guarantees**: Never clicks Submit/Next buttons, never auto-submits, and skips passwords, OTPs, credit cards, CAPTCHAs, consent checkboxes, non-applicant fields (e.g. Father's Name), and hidden/off-screen honeypots.
+- **Safety checks** exclude Submit, Apply, Continue and Next controls. The extension does not submit forms. It filters passwords, OTPs, credit cards, CAPTCHAs, consent checkboxes, non-applicant fields (e.g. Father's Name), and hidden/off-screen honeypots.
 
 ---
 
@@ -73,7 +73,7 @@ Before publishing, replace `replace-before-publishing@example.invalid` in `manif
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…** and select `manifest.json` inside the repository folder.
 3. In Firefox MV3, grant site permission if prompted (right-click the extension icon → **Always Allow on All Sites**, or manage permissions in `about:addons` → **Permissions**).
-4. **Permanent install in Firefox**: Temporary add-ons unload when Firefox restarts. Package the folder into a `.zip` (excluding dev files if desired) and sign it via [Mozilla Add-ons (AMO)](https://addons.mozilla.org/developers/) as an unlisted self-distributed `.xpi` (or use `web-ext sign`).
+4. **Permanent install in Firefox**: Temporary add-ons unload when Firefox restarts. Run `npm run package` and sign it via [Mozilla Add-ons (AMO)](https://addons.mozilla.org/developers/) as an unlisted self-distributed `.xpi` (or use `web-ext sign`).
 
 ---
 
@@ -144,7 +144,7 @@ Then open `http://localhost:8080/test-form.html`.
 
 ### Automated checks
 
-With a recent Node.js installation, run `npm ci` to install development tools, `npm test` for the Node regression suite and `npm run lint` for undefined and unused variable checks. For the browser test, install Chrome for Testing with `npx playwright install chromium --no-shell` and run `npm run test:e2e`. The test serves only the fixture at `http://127.0.0.1:8089/test-form.html`, mocks the native permission decision and intercepts Gemini requests. No real API key is needed.
+With Node.js 24, run `npm ci` to install development tools, `npm test` for the Node regression suite and `npm run lint` for undefined and unused variable checks. For the browser test, install Chrome for Testing with `npx playwright install chromium --no-shell` and run `npm run test:e2e`. The tests serve offline fixtures on loopback ports 8089, 8091 and 8092, mocks the native permission decision and intercepts Gemini requests. No real API key is needed.
 
 For a live schema check, set `GEMINI_API_KEY` in the process environment and optionally set `GEMINI_MODEL`. Run `npm run ai:smoke`. This separate Node command sends one synthetic request to Google, uses API quota and prints PASS or FAIL with the HTTP status and an allowlisted schema field name on HTTP 400. It refuses to run without a key. Keep secrets out of files and shell history.
 
@@ -180,3 +180,13 @@ For a live schema check, set `GEMINI_API_KEY` in the process environment and opt
 - **`file://` Local Testing**: Chromium browsers block content scripts on `file://` URLs unless **Allow access to file URLs** is enabled on the extension details page; serving `test-form.html` over `http://localhost` avoids this.
 
 On Windows, Linux and ChromeOS the default is Ctrl+Shift+F. On macOS use Control+Shift+F (MacCtrl in the manifest). A browser conflict may require reassignment. The popup shows missing common profile fields, Fill empty only, the latest in-memory report and Undo. Undo preserves subsequent edits and reports controls that could not be restored. Reloading a page discards its history.
+
+## Packaging 1.1.0
+
+Run `npm run package` to create `job-autofill-1.1.0.zip` from the 18 runtime assets. Run `npx web-ext lint` for Firefox manifest and source validation. The Gecko ID is a placeholder and must be replaced before publication. See [manual checks](MANUAL_TEST.md), [privacy notice](PRIVACY.md) and [changes](CHANGELOG.md).
+
+The golden form uses the profile in tests/forms.e2e.js. It covers 39 deterministic changes and five manual decisions. The fixture suite models common patterns, without guaranteeing compatibility with individual sites. Closed page shadow roots, inaccessible frames, custom controls with no reset action and late-rendering steps may require manual entry or another Fill. Only enable Add another on trusted sites. It targets explicit non-submit buttons outside forms.
+
+Firefox lint reports three compatibility warnings with this shared manifest. Firefox uses background.scripts and ignores Chromium's background.service_worker. The two minimum-version warnings concern optional data_collection_permissions on desktop before Firefox 140 and Android before 142. The minimum stays at 128. Verify permission prompts on real browsers before publication.
+
+Use YYYY-MM for a graduation month and year. A year alone supplies no month. Enter an explicit CGPA scale such as 8.9/10 to allow proportional conversions. Check the institution's grading rules before using a converted value. Years of experience uses merged date intervals and approximate elapsed years. Manual review is especially important for ambiguous date masks and custom controls.

@@ -27,7 +27,7 @@
   }
   function examples(answers = []) {
     return answers
-      .filter((a) => a.answer && !blocked({ label: a.question }))
+      .filter((a) => a.answer && !blocked({ label: a.question }) && !blocked({label:a.answer}))
       .slice(0, 12)
       .map((a) => pick(a, "question answer"));
   }
@@ -127,7 +127,7 @@
     return { url, ...pickContext(ctx) };
   }
   function pickContext(ctx) {
-    return { company: clean(ctx.company), role: clean(ctx.role), heading: clean(ctx.heading) };
+    return { company: safeContext(ctx.company,256), role: safeContext(ctx.role,256), heading: safeContext(ctx.heading,256) };
   }
   const string = { type: "STRING" };
   const object = (properties) => ({ type: "OBJECT", properties, required: Object.keys(properties) });
@@ -179,7 +179,7 @@
         question: clean(d.label, 800),
         maxChars: d.maxChars,
         maxWords: d.maxWords,
-        hint: clean(userHint)
+        hint: safeContext(userHint,256)
       },
       object({ answer: nullable("STRING"), sources: { type: "ARRAY", items: string } }),
       0.6
@@ -313,7 +313,7 @@
         if(!cited.includes(claim.toLowerCase())) return null;
       }
     }
-    const evidence = evidenceValues([digest, job.company, job.role, clean(hint)]).join("\n");
+    const evidence = evidenceValues([facts, job.company, job.role, safeContext(hint,256)]).join("\n");
     const stripEnd = s => s.replace(/[.,;:!?)]*$/, "");
     const contacts = new Set((evidence.match(contact) || []).map(stripEnd));
     for (const match of text.match(contact) || []) {

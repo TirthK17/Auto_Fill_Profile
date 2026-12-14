@@ -83,3 +83,37 @@ test("dark theme text contrast",()=>{
  function lum(hex){return hex.match(/../g).map(h=>parseInt(h,16)/255).reduce((n,x,i)=>n+[.2126,.7152,.0722][i]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4),0);}
  for(const [fg,bg] of [["text","surface"],["text-muted","surface-alt"],["red-text","red-bg"],["yellow-text","yellow-bg"],["green-text","green-bg"]])assert.ok((lum(colors[fg])+.05)/(lum(colors[bg])+.05)>=4.5);
 });
+test("1.1.0 archive contains only runtime assets with correct contents",()=>{
+ assert.equal(require("../manifest.json").version,"1.1.0");
+ const {archive,files}=require("../scripts/package");
+ const zip=archive();
+ let offset=0;
+ for(const path of files){
+  assert.match(path,/^(manifest\.json|(?:options(?:-ai)?|popup|background|content)\.(?:js|html|css)|icons\/icon\d+\.png|shared\/\w+\.(js|css))$/);
+  const next=offset+30+zip.readUInt16LE(offset+26);
+  assert.equal(zip.toString("utf8",offset+30,next),path);
+  offset=next+zip.readUInt32LE(offset+18);
+  assert.deepEqual(require("node:zlib").inflateRawSync(zip.subarray(next,offset)),fs.readFileSync(path));
+ }
+ assert.equal(zip.readUInt32LE(offset),0x02014b50);
+ assert.equal(zip.readUInt16LE(zip.length-12),18);
+ for(const file of ["CHANGELOG.md","MANUAL_TEST.md","PRIVACY.md",".github/workflows/ci.yml"])assert.ok(fs.existsSync(file));
+});
+test("availability, privacy and choice regressions",()=>{
+ const p={personal:{firstName:"A",preferredName:"Ash"},preferences:{noticePeriod:"30 days",workAuthorization:"Requires visa sponsorship"}};
+ assert.equal(match("Preferred name",p,"text",{autocomplete:"name"}).value,"Ash");
+ assert.equal(match("Notice period",p,"date").value,"");
+ assert.equal(match("Do you require sponsorship?",p).value,"Yes");
+ assert.ok(M.isIgnoredDescriptor({labelText:"Card holder name"}).ignored);
+ assert.equal(M.findBestOptionMatch("India",[{value:"IN",text:"Indiana"}]),null);
+ assert.equal(M.findBestOptionMatch("No",[{value:"No",text:"Not applicable"}]),null);
+ assert.equal(M.findBestOptionMatch("Yes",[{text:"Not applicable"}]),null);
+ assert.equal(match("Current company",{experience:[{company:"Old",current:false}]}).value,"");
+});
+
+test("AI excludes sensitive saved examples and job headings",()=>{
+ const ai=require("../shared/ai");
+ const p=ai.buildProfileDigest(S.createEmptyProfile(),{savedAnswers:[{question:"Background",answer:"I certify that I am a veteran."}]});
+ assert.equal(p.savedAnswers.length,0);
+ assert.equal(ai.job({heading:"Veteran status"}).heading,"");
+});
