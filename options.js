@@ -53,6 +53,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const profName = document.getElementById("profName");
   const setActiveProfileChk = document.getElementById("setActiveProfileChk");
 
+  const middleName=document.getElementById("middleName"), setAdd=document.getElementById("setAdd");
   const preferredName=document.getElementById("preferredName"), availableFrom=document.getElementById("availableFrom");
   const pFirstName = document.getElementById("pFirstName");
   const pLastName = document.getElementById("pLastName");
@@ -254,7 +255,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         ["CGPA", "cgpa", "text", "e.g. 8.9"],
         ["Percentage", "percentage", "text", "e.g. 89%"],
         ["Start Year", "startYear", "text", "e.g. 2022"],
-        ["Graduation Year", "gradYear", "text", "e.g. 2026"]
+        ["Graduation Year", "gradYear", "text", "2026 or 2026-06"]
       ];
 
       for (const [label, key, type, ph] of specs) {
@@ -579,6 +580,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     profName.value = profile.profileName || "";
     setActiveProfileChk.checked = profile.id === state.settings.activeProfileId;
 
+    middleName.value=profile.personal.middleName;
     preferredName.value=profile.personal.preferredName;
     availableFrom.value=profile.preferences.availableFrom;
     pFirstName.value = profile.personal.firstName || "";
@@ -626,12 +628,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!profile) return null;
 
     // Keep a generated full name in sync without changing a custom one.
-    const joinedName = (first, last) => [first.trim(), last.trim()].filter(Boolean).join(" ");
-    const previousName = joinedName(profile.personal.firstName, profile.personal.lastName);
+    const joinedName = (first, middle, last) => [first.trim(), middle.trim(), last.trim()].filter(Boolean).join(" ");
+    const previousName = joinedName(profile.personal.firstName, profile.personal.middleName, profile.personal.lastName);
     if (pFullName.value === previousName && document.activeElement !== pFullName) {
-      pFullName.value = joinedName(pFirstName.value, pLastName.value);
+      pFullName.value = joinedName(pFirstName.value, middleName.value, pLastName.value);
     }
     profile.profileName = profName.value;
+    profile.personal.middleName=middleName.value;
     profile.personal.preferredName=preferredName.value;
     profile.preferences.availableFrom=availableFrom.value;
     profile.personal.firstName = pFirstName.value;
@@ -705,7 +708,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Bind scalar inputs for auto-save
   [
-    profName, preferredName, availableFrom, pFirstName, pLastName, pFullName, pEmail, pPhone, pAltPhone,
+    profName, middleName, preferredName, availableFrom, pFirstName, pLastName, pFullName, pEmail, pPhone, pAltPhone,
     pDob, pNationality, pAddress, pCity, pState, pPincode,
     pTenth, pTwelfth, pLinkedin, pGithub, pPortfolio, pLeetcode, pTwitter,
     pResumeUrl, prefCurrentCtc, prefExpectedCtc, prefRelocate, prefLocation
@@ -1143,6 +1146,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   function renderSettings() {
     setAutoDetect.checked = Boolean(state.settings.autoDetectForms);
     setHighlight.checked = Boolean(state.settings.highlightFields);
+    setAdd.checked=state.settings.addAnother;
     setOverwrite.checked = Boolean(state.settings.overwriteExisting);
     setDateFormat.value = state.settings.dateFormat || "YYYY-MM-DD";
     setTheme.value = state.settings.theme || "system";
@@ -1155,7 +1159,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       state.settings = await storage.saveSettings({
         autoDetectForms: setAutoDetect.checked,
         highlightFields: setHighlight.checked,
-        overwriteExisting: setOverwrite.checked,
+        addAnother:setAdd.checked, overwriteExisting: setOverwrite.checked,
         dateFormat: setDateFormat.value,
         theme: setTheme.value
       });
@@ -1169,7 +1173,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     return true;
   }
 
-  [setAutoDetect, setHighlight, setOverwrite, setDateFormat, setTheme].forEach(
+  [setAdd, setAutoDetect, setHighlight, setOverwrite, setDateFormat, setTheme].forEach(
     (el) => el.addEventListener("change", () => {
       settingsWrite = saveSettingsFromUi();
       return settingsWrite;

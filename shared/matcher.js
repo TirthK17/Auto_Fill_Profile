@@ -184,6 +184,9 @@
    * Weights are calibrated so specific phrases beat generic tokens (e.g. "first name" vs "name").
    */
   const FIELD_RULES = [
+    { key: "personal.middleName", phrases:[["middle name",80]] },
+    { key: "yearsExperience", phrases:[["years of experience",90],["years experience",90]] },
+    { key: "education.gradMonth", phrases:[["graduation month",78],["month of graduation",78]] },
     { key: "personal.preferredName", phrases: ["preferred name","nickname","known as","name you go by","chosen name"].map(x=>[x,85]) },
     { key: "preferences.availableFrom", phrases: ["earliest start","available from","date of joining","expected joining date","when can you start"].map(x=>[x,85]) },
     { key: "preferences.discoverySource", phrases: ["how did you hear about","where did you find","where did you learn about","referral source","source of application","how did you find out","discovery source"].map(x=>[x,85]) },
@@ -742,7 +745,7 @@
       phrases: [
         ["job title", 56],
         ["current title", 54],
-        ["current role", 56],
+        ["current title",65],["current role", 56],
         ["current designation", 56],
         ["designation", 52],
         ["position held", 54],
@@ -1126,6 +1129,7 @@
       ].join(" ")
     )} `;
 
+    if (/\b(leave (this )?(field )?(empty|blank)|honey ?pot|website hp|url confirm|fax|employee referral code|captcha|otp)\b/.test(combined)) return {ignored:true,reason:"protected"};
     for (const pattern of SENSITIVE_PATTERNS) {
       if (hasPhrase(combined, pattern)) {
         return { ignored: true, reason: "sensitive_field" };
@@ -1446,7 +1450,7 @@
     if (!parts) return val;
 
     const inputType = String(desc?.type || "").toLowerCase();
-    const placeholder = String(desc?.placeholder || "").toLowerCase();
+    const placeholder = [desc.placeholder,desc.hint,desc.pattern].join(" ").trim().toLowerCase();
 
     if (inputType === "date") {
       if (!parts.month || !parts.day) return "";
@@ -1468,6 +1472,8 @@
       return parts.month ? `${parts.month}/${parts.year}` : parts.year;
     }
 
+    if(desc.maxLength===8 || /\{8\}/.test(desc.pattern)) return parts.day+parts.month+parts.year;
+    if (/\{2\}[-/]\S+\{2\}[-/]\S+\{4\}/.test(desc.pattern)) return [parts.day,parts.month,parts.year].join(desc.pattern.includes("/")?"/":"-");
     if (placeholder.includes("dd/mm/yyyy") || placeholder.includes("dd-mm-yyyy")) {
       const sep = placeholder.includes("-") ? "-" : "/";
       return `${parts.day}${sep}${parts.month}${sep}${parts.year}`;
@@ -1583,6 +1589,22 @@
     const prefs = p.preferences || {};
     const names = resolveNameParts(personal);
 
+    if (key==="yearsExperience") {
+      const now=new Date();
+      const periods=(p.experience||[]).map(x=>[Date.parse(x.startDate),x.current?+now:Date.parse(x.endDate)])
+        .filter(([start,end])=>end>start && start<now).sort((a,b)=>a[0]-b[0]);
+      if (!periods.length) return "";
+      let duration=0,until=0;
+      for (const [start,end] of periods) {
+        duration+=Math.max(0,Math.min(+now,end)-Math.max(until,start));
+        until=Math.max(until,end);
+      }
+      const years=Math.floor(duration/31556952000);
+      return desc.options?.find(o=>{
+        const range=o.text.match(/(\d+)\s*[-\u2013]\s*(\d+)/);
+        return range && years>=+range[1] && years<=+range[2];
+      })?.text||String(years);
+    }
     if (key === "personal.preferredName") return personal.preferredName || names.firstName;
     if (key === "preferences.availableFrom") {
       const date=prefs.availableFrom;
@@ -1602,7 +1624,7 @@
       const placeholder = String(desc?.placeholder || "");
       const maxLen = Number(desc?.maxLength || 0);
       const wantsLocalOnly =
-        contextFlags?.hasPhoneCountryCodeField ||
+        contextFlags?.hasPhoneCountryCodeField || /\{10\}/.test(desc.pattern) || /\+\d{1,3}\s*$/.test(desc.siblingText) ||
         (maxLen > 0 && maxLen <= 11) ||
         (/^\(?\d{3}\)?[\s-]?\d{3}/.test(placeholder) && !placeholder.includes("+")) ||
         normalizeText(desc?.placeholder).includes("10 digit");
@@ -1665,6 +1687,8 @@
       const subKey = key.slice("education.".length);
       const item = Array.isArray(p.education) ? p.education[sectionIndex] : null;
       if (!item) return "";
+      if(subKey==="gradMonth") return parseDateParts(item.gradYear)?.month||"";
+      if(subKey==="gradYear" && desc.type==="select") return parseDateParts(item.gradYear)?.year||"";
       if (subKey === "startYear" || subKey === "gradYear") {
         return formatDateForInput(item[subKey], desc, settings?.dateFormat);
       }
@@ -1723,7 +1747,7 @@
         };
       }
 
-      const scored = scoreDescriptor(desc);
+      const scored = desc.skillGroup ? {key:"skills",confidence:"high",score:90} : scoreDescriptor(desc);
       return {
         desc,
         ignored: false,
@@ -1802,7 +1826,10 @@
         }
       }
 
-      const value = resolveValueForMatch(
+      if (group==="experience" && /current (company|role|title|employer)/i.test([item.desc.labelText,item.desc.ariaLabel].join(" "))) {
+        sectionIndex=profile.experience?.findIndex(x=>x.current)??-1;
+      }
+      let value = resolveValueForMatch(
         item.key,
         sectionIndex,
         profile,
@@ -1811,6 +1838,18 @@
         settings
       );
 
+      const d=item.desc;
+      if(d.skillGroup) value=profile.skills?.some(x=>x.toLowerCase()===(d.labelText||d.ariaLabel).trim().toLowerCase())?true:"";
+      if(value && ["personal.dobMonth","education.gradMonth"].includes(item.key) && d.options){
+        const month=new Date(2000,+value-1,1).toLocaleString("en",{month:"long"});
+        value=d.options.find(o=>[month,month.slice(0,3),String(+value),value].includes(o.text))?.text||value;
+      }
+      if(item.key==="education.cgpa" && value){
+        const scale=text=>/\%/.test(text)?100:Number(text.match(/(?:\/|out of)\s*(10|4)\b/i)?.[1]);
+        const target=scale([d.labelText,d.ariaLabel,d.placeholder].join(" ")), source=scale(value);
+        if(target && source && Number.isFinite(parseFloat(value))) value=String(+((parseFloat(value)*target/source).toFixed(2)));
+        else if(target && !source && !(target===10 && +value>4 && +value<=10)) item.confidence="unsure";
+      }
       const hasProfileValue =
         typeof value === "boolean" ? true : String(value || "").trim().length > 0;
 
@@ -1884,7 +1923,8 @@
       if (targetSynonyms === SYNONYM_LOOKUP.get("no") && /^yes\b/.test(optTextNorm)) continue;
 
       let score = 0;
-      if (optTextLower && optTextLower === targetLower) {
+      if(/^\+\d+$/.test(targetRaw) && optTextRaw.match(/\+\d+/)?.[0]===targetRaw) score=98;
+      else if (optTextLower && optTextLower === targetLower) {
         score = 100;
       } else if (optValLower && optValLower === targetLower) {
         score = 96;

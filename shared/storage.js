@@ -112,7 +112,7 @@
       id: generateId("prof"),
       profileName: asString(profileName).trim() || "Untitled Profile",
       personal: {
-        preferredName: "", firstName: "",
+        middleName: "", preferredName: "", firstName: "",
         lastName: "",
         fullName: "",
         email: "",
@@ -158,7 +158,7 @@
       activeProfileId: asString(activeProfileId),
       autoDetectForms: true,
       highlightFields: true,
-      overwriteExisting: false,
+      addAnother:false, overwriteExisting: false,
       dateFormat: "YYYY-MM-DD",
       theme: "system"
     };
@@ -234,7 +234,7 @@
       personal[key] = asString(personalSrc[key]);
     }
     if (!personal.fullName && (personal.firstName || personal.lastName)) {
-      personal.fullName = [personal.firstName.trim(), personal.lastName.trim()]
+      personal.fullName = [personal.firstName.trim(), personal.middleName.trim(), personal.lastName.trim()]
         .filter(Boolean)
         .join(" ");
     }
@@ -299,6 +299,7 @@
       autoDetectForms: src.autoDetectForms !== undefined ? Boolean(src.autoDetectForms) : true,
       highlightFields:
         src.highlightFields !== undefined ? Boolean(src.highlightFields) : true,
+      addAnother:src.addAnother===true,
       overwriteExisting:
         src.overwriteExisting !== undefined ? Boolean(src.overwriteExisting) : false,
       dateFormat: validFormats.has(src.dateFormat) ? src.dateFormat : "YYYY-MM-DD",

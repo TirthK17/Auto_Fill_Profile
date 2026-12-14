@@ -11,6 +11,7 @@ async function run() {
     res.end(fs.readFileSync("tests/fixtures"+req.url));
   });
   server.listen(8091, "127.0.0.1");
+  const second=http.createServer(server.listeners("request")[0]).listen(8092,"127.0.0.1");
   let ctx;
   try {
     const root = process.cwd();
@@ -42,7 +43,7 @@ async function run() {
     const save=p=>options.evaluate(p=>globalThis.AutofillStorage.saveProfiles([p]),p);
     await save(profile);
     const errors=[], outbound=[];
-    ctx.on("request",r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith("http://127.0.0.1:8091/"))outbound.push(new URL(r.url()).hostname);});
+    ctx.on("request",r=>{if(/^https?:/.test(r.url())&&!/^http:\/\/127\.0\.0\.1:809[12]\//.test(r.url()))outbound.push(new URL(r.url()).hostname);});
     const page=await ctx.newPage();
     page.on("pageerror",err=>errors.push(err.message));
     page.on("console",msg=>{if(msg.type()==="error")errors.push(msg.type());});
@@ -51,6 +52,51 @@ async function run() {
       const [tab]=await globalThis.chrome.tabs.query({active:true,currentWindow:true});
       return globalThis.chrome.runtime.sendMessage({action,tabId:tab.id});
     },action);
+    const year=new Date().getFullYear();
+    const history={...profile,personal:{...profile.personal,middleName:"K"},education:[{...profile.education[0],gradYear:"2026-06",cgpa:"8.9/10"},{college:"Second"}],
+      experience:[{company:"First",startDate:"2020-01-01",endDate:"2020-01-01"},{...profile.experience[0],startDate:(year-1)+"-01-01"}],projects:[{title:"Atlas"},{title:"Nova"}]};
+    await save(history);
+    for(const [name,expected] of Object.entries({
+      widgets:["Asha K Patel","K","India",""],
+      dates:["15/08/2003","15-08-2003","08/15/2003","15082003","August","15","2003","June","2026"],
+      phone:["India (+91)","9876543210","9876543210"],
+      async:["Vadodara","MSU Baroda"],
+      history:["Acme Labs","SDE Intern","1","1-3","3.56","89",true,false,true,false],
+      repeat:["MSU Baroda","Second","First","Acme Labs","Atlas"],
+      labels:["Asha","Patel","asha@example.com","Vadodara","Asha","Patel","Asha","asha@example.com"]
+    })){
+      await open(name);
+      const res=await send();
+      const values=()=>page.locator("input,select").evaluateAll(els=>els.filter(el=>!el.closest("#protected")).map(el=>el.type==="checkbox"?el.checked:el.value));
+      assert.deepEqual(await values(),expected,name);
+      if(name==="widgets"){
+        for(const id of ["full","country"])for(const ev of ["input","change"])assert.equal(await page.getAttribute("#"+id,"data-"+ev),id==="full"?expected[0]:"India");
+        assert.ok(!await page.evaluate(()=>window.advanced));
+        await page.evaluate(()=>document.querySelector("#step").hidden=false);
+        await send();
+        assert.equal(await page.inputValue("#step input"),"asha@example.com");
+      }
+      if(name==="phone")assert.equal(await page.textContent("button"),"India (+91)");
+      if(name==="async"){
+        assert.equal(await page.getAttribute("[aria-controls=cities]","data-chosen"),"yes");
+        assert.equal(await page.getAttribute("[aria-controls=schools]","data-chosen"),null);
+        assert.ok(res.unsure);
+      }
+      if(name==="repeat"){
+        await options.evaluate(()=>globalThis.AutofillStorage.saveSettings({addAnother:true}));
+        await page.reload();
+        const repeated=await send();
+        assert.deepEqual(await values(),[...expected,"Nova"]);
+        assert.equal(repeated.report.filter(r=>r.kind==="button").length,1);
+        await options.evaluate(()=>globalThis.AutofillStorage.saveSettings({addAnother:false}));
+      }
+      for(const frame of page.frames()){
+        if(frame!==page.mainFrame())assert.equal(await frame.inputValue("body > input"),"Asha");
+        assert.ok(await frame.locator("#protected input").evaluateAll(els=>els.length===4&&els.every(el=>el.type==="checkbox"?!el.checked:!el.value)));
+      }
+      assert.deepEqual(errors,[],name);
+    }
+    await save(profile);
     await open("sample-job-application-form");
     const result=await send();
     const golden=async()=>{
@@ -90,6 +136,6 @@ async function run() {
     assert.deepEqual(errors,[]);
     assert.deepEqual(outbound,[]);
     console.log("Golden form",result.filled,"filled",result.unsure,"unsure",result.missed,"missed");
-  } finally {await ctx?.close();server.close();}
+  } finally {await ctx?.close();second.close();server.close();}
 }
 run().catch(err=>{console.error(err);process.exitCode=1;});

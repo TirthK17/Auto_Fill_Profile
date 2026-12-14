@@ -1,0 +1,14 @@
+<meta charset="utf-8"><title>Application</title>
+<label>Full name<input id="full"></label><label>Middle name<input id="middle"></label>
+<label>Country<select id="country"><option value="">Choose</option><option>India</option></select></label>
+<button type="button" onclick="window.advanced=true">Next</button>
+<div id="step" hidden><input placeholder="Email address"></div>
+<script>
+for(const id of ['full','country']){
+ const el=document.getElementById(id);
+ const native=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value');
+ Object.defineProperty(el,'value',{get:native.get,set(){throw Error('controlled')}});
+ for(const name of ['input','change'])el.addEventListener(name,()=>el.dataset[name]=el.value);
+}
+</script>
+<section id="protected"><input hidden aria-label="Email"><input aria-label="Leave this empty" name="website_hp" tabindex="-1"><label><input type="checkbox">I agree to the terms</label><input aria-label="Veteran status"></section>

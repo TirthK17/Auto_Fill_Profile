@@ -1,0 +1,7 @@
+<meta charset="utf-8"><title>Application</title>
+<input name="education[0][college]" aria-label="College"><input name="education[1][college]" aria-label="College">
+<input name="experience[0][company]" aria-label="Company"><input name="experience[1][company]" aria-label="Company">
+<input name="projects[0][title]" aria-label="Project title">
+<button type="button" onclick="this.before(document.querySelector('[aria-label*=Project]').cloneNode());this.previousElementSibling.name='projects[1][title]';this.previousElementSibling.value=''">+ Add another project</button>
+<form onsubmit="throw Error('submit')"><button>Add education</button></form><button type="button" onclick="throw Error('next')">Continue</button>
+<section id="protected"><input hidden aria-label="Email"><input aria-label="Leave this empty" name="website_hp" tabindex="-1"><label><input type="checkbox">I agree to the terms</label><input aria-label="Veteran status"></section>

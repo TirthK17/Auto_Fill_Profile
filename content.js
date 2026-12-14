@@ -255,6 +255,7 @@
   }
 
   function getSiblingText(el) {
+    if (el.placeholder || el.getAttribute("aria-label")) return "";
     const texts = [];
     let cur = el.previousElementSibling;
     let steps = 0;
@@ -541,10 +542,10 @@
         }
 
         // If an input[role=combobox] wraps custom listbox behavior, mark kind accordingly
-        const isCustomCombobox = role === "combobox" && tag === "input" && el.getAttribute("aria-haspopup") === "listbox";
+        const isCustomCombobox = tag==="input" && (role==="combobox" || el.hasAttribute("aria-autocomplete"));
         seenElements.add(el);
 
-        const labelText = getLabelText(el);
+        const labelText = getLabelText(el) || cleanElementText(el.closest("td")?.previousElementSibling);
         const parentText = getParentText(el);
         const hasValue =
           tag === "select"
@@ -573,6 +574,9 @@
             name: el.name || "",
             autocomplete: el.getAttribute("autocomplete") || "",
             placeholder: el.getAttribute("placeholder") || "",
+            hint:cleanElementText(el.nextElementSibling?.matches("small,.hint")?el.nextElementSibling:null),
+            skillGroup:inputType==="checkbox" && /^(skills|languages|programming languages)$/i.test(cleanElementText(el.closest("fieldset")?.querySelector("legend"))),
+            pattern:el.pattern||"",
             maxLength: el.maxLength > 0 ? el.maxLength : 0,
             ariaLabel: el.getAttribute("aria-label") || "",
             ariaLabelledByText: getAriaLabelledByText(el),
@@ -794,7 +798,7 @@
 
     focusForFill(el);
     // Setting value again would select the first duplicate, not the matched label.
-    el.selectedIndex = best.index;
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"selectedIndex").set.call(el,best.index);
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     blurAfterFill(el);
@@ -928,7 +932,8 @@
   }
 
   function unsafeClick(el) {
-    return Boolean(el.closest('a[href],button:not([type="button"]):not([type="reset"]),input[type="submit"],input[type="image"]'));
+    return Boolean(el.closest('a[href],button:not([type="button"]),input[type="submit"],input[type="image"],[disabled],[aria-disabled=true]')) ||
+      /^(submit|next|continue|apply)\b/i.test((el.getAttribute("aria-label")||el.textContent||"").trim());
   }
 
   async function fillCustomCombobox(entry, value) {
@@ -952,7 +957,9 @@
       }
 
       const options = await waitForDropdownOptions(trigger, 1500);
-      const best = globalThis.AutofillMatcher.findBestOptionMatch(value, options);
+      const exact=inputEl && options.find(o=>!o.disabled && o.text.toLowerCase()===String(value).toLowerCase());
+      const best=inputEl ? exact && {option:exact} : globalThis.AutofillMatcher.findBestOptionMatch(value, options);
+      if(inputEl && !best && inputEl.value===String(value)){entry.unconfirmed=true;return true;}
 
       if (best && best.option?.el) {
         const optEl = best.option.el;
@@ -1293,6 +1300,7 @@
           success = fillRadioGroup(entry, m.value);
         } else if (entry.kind === "custom-combobox") {
           success = await fillCustomCombobox(entry, m.value);
+          if(entry.unconfirmed) m.confidence="unsure";
         } else if (entry.kind === "contenteditable") {
           entry.el.focus?.({ preventScroll: true });
           entry.el.textContent = String(m.value);
@@ -1453,6 +1461,35 @@
     }, 8000);
   }
 
+  async function expandSections(profile,settings) {
+    const rows=[];
+    if (!settings.addAnother) return rows;
+    const pattern=/^(?:\+\s*)?add(?: another)?(?: (education|experience|project|position|employer|school))?$/i;
+    const groups={education:"education",school:"education",experience:"experience",position:"experience",employer:"experience",project:"projects"};
+    const seen=new Set();
+    for(const button of document.querySelectorAll('button[type="button"]')){
+      const label=button.textContent.trim();
+      const found=pattern.exec(label);
+      if(!found || button.form || button.closest("form") || unsafeClick(button) || !isElementVisible(button)) continue;
+      const section=button.closest("section,fieldset");
+      const name=found[1]||cleanElementText(section?.querySelector("legend,h2,h3"));
+      const group=groups[name.toLowerCase().replace(/s$/,"")];
+      if(!group || seen.has(group)) continue;
+      seen.add(group);
+      const count=()=>Array.from((section||document).querySelectorAll("input,select,textarea")).filter(el=>el.name.startsWith(group+"[")).map(el=>el.name.split("]")[0]);
+      const existing=Math.max(1,new Set(count()).size);
+      for(let i=existing;i<(profile[group]?.length||0);i++){
+        if(!button.isConnected || button.form || button.closest("form") || unsafeClick(button) || button.textContent.trim()!==label || !isElementVisible(button)) break;
+        const previous=scanPageFields().entries.length;
+        button.click();
+        rows.push({label,kind:"button",key:group,action:"filled",reason:"Added a section"});
+        await sleep(100);
+        if(scanPageFields().entries.length<=previous) break;
+      }
+    }
+    return rows;
+  }
+
   async function runAutofill(requestId) {
     if (requestId && requestId === lastHandledRequestId) {
       return (
@@ -1481,11 +1518,13 @@
       const {profile, settings} = await sendMessageAsync({action:"BG_FILL_DATA"});
 
       clearAllHighlights();
+      const added=await expandSections(profile,settings);
       const { entries, fileInputs, skippedHidden = 0 } = scanPageFields();
       const processedSet = new WeakSet();
 
       historyEntries=[];
-      const report=[...fileInputs].map(el=>({label:getLabelText(el)||"Upload",kind:"file",key:"",action:"skipped-safety",reason:"Manual upload"}));
+      const report=fileInputs.map(el=>({label:getLabelText(el)||"Upload",kind:"file",key:"",action:"skipped-safety",reason:"Manual upload"}));
+      report.push(...added);
       for(let i=0;i<skippedHidden;i++) report.push({label:"Hidden or protected field",kind:"hidden",key:"",action:"skipped-safety",reason:"Excluded control"});
       const run = {report,rows:new WeakMap(),config:await getAiPublicConfig().catch(() => ({enabled:false})),requestId,calls:0};
       const res = await fillMatchedEntries(entries, profile, settings, processedSet, run);

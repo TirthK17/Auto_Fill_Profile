@@ -1,0 +1,5 @@
+<meta charset="utf-8"><title>Application</title>
+<select aria-label="Country code"><option value="">Code</option><option>India (+91)</option></select>
+<input type="tel" aria-label="Phone" maxlength="10"><span>+91</span><input aria-label="Phone" pattern="[0-9]{10}">
+<button type="button" aria-label="Dial code" role="combobox" aria-controls="flags" onclick="flags.hidden=false">Select</button><div id="flags" hidden role="listbox"><div role="option" onclick="this.parentElement.previousElementSibling.textContent=this.textContent">India (+91)</div></div>
+<section id="protected"><input hidden aria-label="Email"><input aria-label="Leave this empty" name="website_hp" tabindex="-1"><label><input type="checkbox">I agree to the terms</label><input aria-label="Veteran status"></section>
