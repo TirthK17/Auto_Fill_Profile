@@ -1158,12 +1158,13 @@
 
   function summaryText(res) {
     return "Filled "+res.filled+(res.aiEnabled ? ", AI-assisted "+(res.aiAssisted || 0) : "")+
-      ", Unsure "+res.unsure+", Missed "+res.missed+", "+(res.skippedSafety || 0)+" skipped by safety rules"+
+      ", Unsure "+res.unsure+", Left for you "+(res.leftForYou||0)+", Missed "+res.missed+", "+(res.skippedSafety || 0)+" skipped by safety rules"+
       (res.aiSkippedOptions ? ", "+res.aiSkippedOptions+" AI skipped (options not visible)" : "");
   }
 
   async function fillMatchedEntries(entries, profile, settings, processedSet, run) {
     const {config,requestId} = run;
+    let leftForYou=0;
     let aiAssisted = 0;
     let skippedSafety = 0;
     let aiSkippedOptions = 0;
@@ -1181,10 +1182,8 @@
       if (!entry || !entry.el) continue;
       if (processedSet && processedSet.has(entry.el)) continue;
 
-      if (ai.needsReview(m)) {
-        skippedSafety++;
-        missed++;
-        missedLabels.push(getFriendlyMissedLabel(entry.descriptor)+" (needs your review)");
+      if (ai.needsReview(m) || (entry.descriptor.type==="checkbox" && /consent|agree|terms/i.test(entry.descriptor.labelText))) {
+        leftForYou++;
         highlightElement(entry.el,"missed");
         processedSet.add(entry.el);
         continue;
@@ -1199,7 +1198,7 @@
         continue;
       }
 
-      if (m.action === "missed") {
+      if (m.action === "missed" && m.key) {
         if (!entry.descriptor.hasValue) {
           missed += 1;
           missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
@@ -1222,6 +1221,16 @@
       }
 
       let success = false;
+      if (m.key==="preferences.discoverySource" && entry.descriptor.options &&
+          !globalThis.AutofillMatcher.findBestOptionMatch(m.value,entry.descriptor.options)) {
+        const other=entries[i+1];
+        if (other && other.el.matches('input[type=text],input:not([type])') &&
+            /other|specify/i.test([other.descriptor.ariaLabel,other.descriptor.labelText,other.descriptor.placeholder].join(" ")) &&
+            entry.descriptor.options.some(o=>/^other$/i.test(o.text))) {
+          Object.assign(matches[i+1],{key:m.key,value:String(m.value).replace(/^other\s*[:\-]\s*/i,""),action:"fill",confidence:"high"});
+          m.value="Other";
+        }
+      }
       try {
         if (entry.kind === "select") {
           success = fillSelectElement(entry.el, m.value);
@@ -1255,7 +1264,7 @@
           if (settings.highlightFields) highlightElement(entry.el, "filled");
         }
         await randomFieldDelay();
-      } else if (entry.descriptor.isRequired) {
+      } else {
         missed += 1;
         missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
         if (settings.highlightFields) highlightElement(entry.el, "missed");
@@ -1311,7 +1320,7 @@
         }
       }
     }
-    return { filled, aiAssisted, aiSkippedOptions, skippedSafety, unsure, missed, missedLabels };
+    return { filled, leftForYou, aiAssisted, aiSkippedOptions, skippedSafety, unsure, missed, missedLabels };
   }
 
   function startDynamicObserver(profile, settings, processedSet, run) {
@@ -1422,7 +1431,7 @@
       lastSummary = {
         ok: true,
         frameInstanceId: FRAME_INSTANCE_ID,
-        filled: res.filled,
+        filled: res.filled, leftForYou:res.leftForYou,
         aiEnabled:run.config.enabled,
         aiAssisted:res.aiAssisted,
         aiSkippedOptions:res.aiSkippedOptions,

@@ -1,0 +1,26 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const M=require("../shared/matcher");
+const S=require("../shared/storage");
+const match=(labelText,p={},type="text",extra={})=>M.matchFields([{labelText,type,...extra}],p)[0];
+test("every profile leaf has a matcher rule",()=>{
+ const keys=new Set([...fs.readFileSync("shared/matcher.js","utf8").matchAll(/key: "([\w.]+)"/g)].map(m=>m[1]));
+ function walk(obj,prefix=""){
+ for(const [k,v] of Object.entries(obj)){
+ if(["profileName","id"].includes(k))continue;
+ if(v && typeof v==="object" && k!=="skills")walk(Array.isArray(v)?v[0]:v,prefix+k+".");
+ else assert.ok(keys.has(prefix+k),prefix+k);
+ }}
+ walk(S.createEmptyProfile());
+});
+test("discovery, preferred name and availability",()=>{
+ const p=S.normalizeProfile({personal:{firstName:"Asha",lastName:"Patel"},preferences:{noticePeriod:"30 days",discoverySource:"Referral"}});
+ for(const l of ["How did you hear about us","Where did you find this role","Where did you learn about us","How did you find out","Source of application","Referral source"])assert.equal(match(l,p).value,"Referral",l);
+ for(const l of ["Preferred name","Nickname","Known as","Name you go by","Chosen name"])assert.equal(match(l,p).value,"Asha");
+ assert.equal(match("Earliest start date",p,"date").action,"missed");
+ assert.equal(match("Available from",p).value,"30 days");
+ p.preferences.availableFrom="2027-06-01";
+ assert.equal(match("When can you start",p,"month").value,"2027-06");
+ for(const [x,y] of [["Company website","Careers page"],["Referral","Employee referral"],["Indeed","Job board"],["Campus","College placement"],["Twitter","Social media"]])assert.ok(M.findBestOptionMatch(x,[{text:y}]));
+});

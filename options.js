@@ -53,6 +53,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const profName = document.getElementById("profName");
   const setActiveProfileChk = document.getElementById("setActiveProfileChk");
 
+  const preferredName=document.getElementById("preferredName"), availableFrom=document.getElementById("availableFrom");
   const pFirstName = document.getElementById("pFirstName");
   const pLastName = document.getElementById("pLastName");
   const pFullName = document.getElementById("pFullName");
@@ -578,6 +579,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     profName.value = profile.profileName || "";
     setActiveProfileChk.checked = profile.id === state.settings.activeProfileId;
 
+    preferredName.value=profile.personal.preferredName;
+    availableFrom.value=profile.preferences.availableFrom;
     pFirstName.value = profile.personal.firstName || "";
     pLastName.value = profile.personal.lastName || "";
     pFullName.value = profile.personal.fullName || "";
@@ -629,6 +632,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       pFullName.value = joinedName(pFirstName.value, pLastName.value);
     }
     profile.profileName = profName.value;
+    profile.personal.preferredName=preferredName.value;
+    profile.preferences.availableFrom=availableFrom.value;
     profile.personal.firstName = pFirstName.value;
     profile.personal.lastName = pLastName.value;
     profile.personal.fullName = pFullName.value;
@@ -700,7 +705,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Bind scalar inputs for auto-save
   [
-    profName, pFirstName, pLastName, pFullName, pEmail, pPhone, pAltPhone,
+    profName, preferredName, availableFrom, pFirstName, pLastName, pFullName, pEmail, pPhone, pAltPhone,
     pDob, pNationality, pAddress, pCity, pState, pPincode,
     pTenth, pTwelfth, pLinkedin, pGithub, pPortfolio, pLeetcode, pTwitter,
     pResumeUrl, prefCurrentCtc, prefExpectedCtc, prefRelocate, prefLocation

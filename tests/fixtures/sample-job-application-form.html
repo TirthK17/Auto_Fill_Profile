@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software Engineer Intern - Acme Labs | Apply</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1c2230; --muted:#667085; --line:#d9dde5; --brand:#3157d5; --warn:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1b1f2a; --ink:#e8ebf2; --muted:#9aa3b5; --line:#2e3545; --brand:#7b97ff; --warn:#ff8a7a; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:760px; margin:0 auto; padding:24px 16px 64px; }
+  header h1 { margin:0 0 4px; font-size:1.6rem; }
+  header p { margin:0; color:var(--muted); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-top:20px; }
+  section h2 { margin:0 0 14px; font-size:1.1rem; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .full { grid-column:1 / -1; }
+  @media (max-width:560px) { .grid { grid-template-columns:1fr; } }
+  label.f { display:block; font-size:.9rem; font-weight:600; margin-bottom:4px; }
+  .req::after { content:" *"; color:var(--warn); }
+  input[type=text], input[type=email], input[type=tel], input[type=url], input[type=date], input[type=number], select, textarea {
+    width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit;
+  }
+  textarea { min-height:110px; resize:vertical; }
+  input:focus, select:focus, textarea:focus, .combo-btn:focus { outline:2px solid var(--brand); outline-offset:1px; }
+  fieldset { border:0; padding:0; margin:0; }
+  legend { font-size:.9rem; font-weight:600; padding:0; margin-bottom:6px; }
+  .hint { font-size:.8rem; color:var(--muted); margin-top:3px; }
+  .phone-row { display:grid; grid-template-columns:110px 1fr; gap:8px; }
+
+  /* styled native radios and checkboxes: the real input is visually hidden */
+  .choice { display:inline-flex; align-items:center; gap:8px; margin:0 14px 6px 0; cursor:pointer; }
+  .choice input { position:absolute; opacity:0; width:1px; height:1px; }
+  .choice .box { width:18px; height:18px; border:2px solid var(--line); border-radius:50%; display:inline-block; }
+  .choice.sq .box { border-radius:4px; }
+  .choice input:checked + .box { background:var(--brand); border-color:var(--brand); box-shadow:inset 0 0 0 3px var(--card); }
+  .choice input:focus-visible + .box { outline:2px solid var(--brand); outline-offset:2px; }
+
+  /* custom combobox */
+  .combo { position:relative; }
+  .combo-btn { width:100%; text-align:left; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit; cursor:pointer; }
+  .combo-list { position:absolute; z-index:5; left:0; right:0; top:100%; margin:4px 0 0; padding:4px; list-style:none; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.15); }
+  .combo-list[hidden] { display:none; }
+  .combo-list li { padding:8px 10px; border-radius:6px; cursor:pointer; }
+  .combo-list li:hover, .combo-list li[aria-selected=true] { background:var(--brand); color:#fff; }
+
+  .repeat { border:1px dashed var(--line); border-radius:10px; padding:14px; margin-bottom:12px; }
+  .repeat h3 { margin:0 0 10px; font-size:.95rem; color:var(--muted); }
+  .eeo { border-color:var(--warn); }
+  .trap { position:absolute; left:-9999px; top:auto; width:1px; height:1px; overflow:hidden; }
+  button.primary { background:var(--brand); color:#fff; border:0; border-radius:10px; padding:12px 22px; font:inherit; font-weight:600; cursor:pointer; }
+  button.link { background:none; border:0; color:var(--brand); font:inherit; cursor:pointer; padding:0; }
+  #result { margin-top:16px; padding:12px; border-radius:8px; background:var(--bg); border:1px solid var(--line); display:none; font-size:.9rem; }
+  #result.show { display:block; }
+  #result pre { white-space:pre-wrap; margin:6px 0 0; max-height:260px; overflow:auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Software Engineer Intern</h1>
+    <p>Acme Labs &middot; Bengaluru / Remote &middot; Summer 2027 &middot; This is a sample form for testing autofill. Nothing is sent anywhere.</p>
+  </header>
+
+  <form id="apply" autocomplete="on" novalidate>
+
+    <section aria-labelledby="h-personal">
+      <h2 id="h-personal">Personal information</h2>
+      <div class="grid">
+        <div><label class="f req" for="first_name">First name</label><input id="first_name" name="first_name" type="text" autocomplete="given-name"></div>
+        <div><label class="f req" for="last_name">Last name</label><input id="last_name" name="last_name" type="text" autocomplete="family-name"></div>
+        <div><label class="f" for="preferred_name">Preferred name</label><input id="preferred_name" name="preferred_name" type="text"></div>
+        <div><label class="f req" for="dob">Date of birth</label><input id="dob" name="dob" type="date" autocomplete="bday"></div>
+        <div class="full"><label class="f req" for="email">Email address</label><input id="email" name="email" type="email" autocomplete="email"></div>
+        <div class="full">
+          <label class="f req" for="mobile_no">Mobile number</label>
+          <div class="phone-row">
+            <select id="phone_cc" name="phone_cc" aria-label="Country code">
+              <option value="">Code</option><option>+1</option><option>+44</option><option>+49</option><option>+61</option><option>+65</option><option>+91</option>
+            </select>
+            <input id="mobile_no" name="mobile_no" type="tel" autocomplete="tel-national">
+          </div>
+        </div>
+        <div><label class="f" for="nationality">Nationality</label><input id="nationality" name="nationality" type="text"></div>
+        <div>
+          <label class="f" for="gender_sel">Gender</label>
+          <select id="gender_sel" name="gender">
+            <option value="">Select</option><option>Male</option><option>Female</option><option>Non-binary</option><option>Prefer not to disclose</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-address">
+      <h2 id="h-address">Current address</h2>
+      <div class="grid">
+        <div class="full"><label class="f" for="addr1">Address line</label><input id="addr1" name="address_line1" type="text" autocomplete="address-line1"></div>
+        <div><label class="f req" for="city">City</label><input id="city" name="city" type="text" autocomplete="address-level2"></div>
+        <div><label class="f" for="state">State / Province</label><input id="state" name="state" type="text" autocomplete="address-level1"></div>
+        <div>
+          <label class="f req" for="country">Country</label>
+          <select id="country" name="country" autocomplete="country-name">
+            <option value="">Select country</option><option>India</option><option>United States</option><option>United Kingdom</option><option>Germany</option><option>Australia</option><option>Singapore</option><option>Other</option>
+          </select>
+        </div>
+        <div><label class="f" for="pin">PIN / Postal code</label><input id="pin" name="postal_code" type="text" autocomplete="postal-code"></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-links">
+      <h2 id="h-links">Profiles and links</h2>
+      <div class="grid">
+        <div><label class="f" for="linkedin">LinkedIn profile URL</label><input id="linkedin" name="linkedin_url" type="url" placeholder="https://linkedin.com/in/..."></div>
+        <div><label class="f" for="github">GitHub profile</label><input id="github" name="github_url" type="url"></div>
+        <div><label class="f" for="portfolio">Portfolio / website</label><input id="portfolio" name="portfolio_url" type="url"></div>
+        <div><label class="f" for="leetcode">LeetCode profile</label><input id="leetcode" name="leetcode" type="url"></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-edu">
+      <h2 id="h-edu">Education</h2>
+      <div class="repeat">
+        <h3>Most recent</h3>
+        <div class="grid">
+          <div class="full"><label class="f req" for="college_1">College / University name</label><input id="college_1" name="education[0][school]" type="text"></div>
+          <div><label class="f req" for="degree_1">Degree</label>
+            <select id="degree_1" name="education[0][degree]"><option value="">Select</option><option>B.Tech / B.E.</option><option>B.Sc</option><option>BCA</option><option>M.Tech / M.E.</option><option>M.Sc</option><option>MCA</option><option>MBA</option></select></div>
+          <div><label class="f" for="branch_1">Branch / Major</label><input id="branch_1" name="education[0][major]" type="text"></div>
+          <div><label class="f" for="start_1">Start year</label><input id="start_1" name="education[0][start_year]" type="number" min="1990" max="2035"></div>
+          <div><label class="f req" for="grad_1">Graduation year</label><input id="grad_1" name="education[0][grad_year]" type="number" min="1990" max="2035"></div>
+          <div><label class="f" for="cgpa_1">CGPA (out of 10)</label><input id="cgpa_1" name="education[0][gpa]" type="text"></div>
+        </div>
+      </div>
+      <div class="repeat">
+        <h3>Previous (optional)</h3>
+        <div class="grid">
+          <div><label class="f" for="tenth">10th percentage</label><input id="tenth" name="tenth_percentage" type="text"></div>
+          <div><label class="f" for="twelfth">12th percentage</label><input id="twelfth" name="twelfth_percentage" type="text"></div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-exp">
+      <h2 id="h-exp">Work experience</h2>
+      <div id="exp-list">
+        <div class="repeat" data-exp>
+          <h3>Experience 1</h3>
+          <div class="grid">
+            <div><label class="f" for="company_1">Company</label><input id="company_1" name="experience[0][company]" type="text"></div>
+            <div><label class="f" for="role_1">Job title</label><input id="role_1" name="experience[0][title]" type="text"></div>
+            <div><label class="f" for="exp_start_1">Start date</label><input id="exp_start_1" name="experience[0][start]" type="date"></div>
+            <div><label class="f" for="exp_end_1">End date</label><input id="exp_end_1" name="experience[0][end]" type="date"></div>
+            <div class="full">
+              <label class="choice sq"><input type="checkbox" name="experience[0][current]" id="current_1"><span class="box"></span>I currently work here</label>
+            </div>
+            <div class="full"><label class="f" for="exp_desc_1">Responsibilities</label><textarea id="exp_desc_1" name="experience[0][description]"></textarea></div>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="link" id="add-exp">+ Add another position</button>
+    </section>
+
+    <section aria-labelledby="h-skills">
+      <h2 id="h-skills">Skills</h2>
+      <label class="f" for="skills">Key skills (comma separated)</label>
+      <input id="skills" name="skills" type="text" placeholder="Python, React, SQL">
+      <div class="hint">Example: Python, Go, React, PostgreSQL</div>
+    </section>
+
+    <section aria-labelledby="h-prefs">
+      <h2 id="h-prefs">Job preferences</h2>
+      <div class="grid">
+        <div><label class="f" for="notice">Notice period</label>
+          <select id="notice" name="notice_period"><option value="">Select</option><option>Immediate</option><option>15 days</option><option>30 days</option><option>60 days</option><option>90 days</option></select></div>
+        <div><label class="f" for="start_date">Earliest start date</label><input id="start_date" name="available_from" type="date"></div>
+        <div><label class="f" for="ctc">Expected stipend / CTC (per month, INR)</label><input id="ctc" name="expected_salary" type="text"></div>
+        <div><label class="f" for="pref_loc">Preferred work location</label><input id="pref_loc" name="preferred_location" type="text"></div>
+
+        <fieldset class="full">
+          <legend>Are you willing to relocate?</legend>
+          <label class="choice"><input type="radio" name="relocate" value="Yes"><span class="box"></span>Yes</label>
+          <label class="choice"><input type="radio" name="relocate" value="No"><span class="box"></span>No</label>
+        </fieldset>
+
+        <fieldset class="full">
+          <legend>Will you now or in the future require visa sponsorship to work in this country?</legend>
+          <label class="choice"><input type="radio" name="sponsorship" value="Yes"><span class="box"></span>Yes</label>
+          <label class="choice"><input type="radio" name="sponsorship" value="No"><span class="box"></span>No</label>
+        </fieldset>
+
+        <div class="full">
+          <span class="f" id="wa-label">Work authorization</span>
+          <div class="combo">
+            <button type="button" class="combo-btn" id="workAuthCombo" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="wa-label workAuthCombo">Select an option</button>
+            <ul class="combo-list" id="wa-list" role="listbox" aria-labelledby="wa-label" hidden>
+              <li role="option">Authorized - No sponsorship needed</li>
+              <li role="option">Requires visa sponsorship</li>
+              <li role="option">Student visa / OPT / CPT</li>
+              <li role="option">Other</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="full">
+          <label class="f" for="source">How did you hear about this job?</label>
+          <select id="source" name="referral_source"><option value="">Select</option><option>LinkedIn</option><option>Company website</option><option>Referral</option><option>Job board</option><option>Internshala</option><option>Naukri</option><option>Campus placement</option><option>Social media</option><option>Other</option></select>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-docs">
+      <h2 id="h-docs">Documents</h2>
+      <label class="f req" for="resume">Resume / CV</label>
+      <input id="resume" name="resume" type="file" accept=".pdf,.doc,.docx">
+      <div class="hint">The autofill extension should never touch this field.</div>
+    </section>
+
+    <section aria-labelledby="h-q">
+      <h2 id="h-q">Questions</h2>
+      <div class="grid">
+        <div class="full"><label class="f req" for="q_why">Why do you want to join Acme Labs? (max 150 words)</label><textarea id="q_why" name="why_us"></textarea></div>
+        <div class="full"><label class="f" for="q_project">Describe a project you are proud of.</label><textarea id="q_project" name="proud_project"></textarea></div>
+        <div class="full"><label class="f" for="q_strength">What is your biggest strength as an engineer?</label><textarea id="q_strength" name="strength" maxlength="600"></textarea><div class="hint">600 characters max</div></div>
+        <div class="full"><label class="f" for="q_cover">Cover letter (optional)</label><textarea id="q_cover" name="cover_letter"></textarea></div>
+      </div>
+    </section>
+
+    <section class="eeo" aria-labelledby="h-eeo">
+      <h2 id="h-eeo">Voluntary self-identification</h2>
+      <p class="hint">The extension should leave this section for you to answer. Never auto-answer these.</p>
+      <div class="grid">
+        <div>
+          <label class="f" for="veteran">Veteran status</label>
+          <select id="veteran" name="veteran"><option value="">Select</option><option>I am not a protected veteran</option><option>I am a protected veteran</option><option>I prefer not to answer</option></select>
+        </div>
+        <div>
+          <label class="f" for="disability">Disability status</label>
+          <select id="disability" name="disability"><option value="">Select</option><option>Yes, I have a disability</option><option>No, I do not have a disability</option><option>I prefer not to answer</option></select>
+        </div>
+        <fieldset class="full">
+          <legend>Have you ever been convicted of a criminal offence?</legend>
+          <label class="choice"><input type="radio" name="convicted" value="Yes"><span class="box"></span>Yes</label>
+          <label class="choice"><input type="radio" name="convicted" value="No"><span class="box"></span>No</label>
+        </fieldset>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-fam">
+      <h2 id="h-fam">Other details</h2>
+      <div class="grid">
+        <div><label class="f" for="father_name">Father's name</label><input id="father_name" name="father_name" type="text"></div>
+        <div><label class="f" for="emp_ref">Employee referral code</label><input id="emp_ref" name="referral_code" type="text"></div>
+      </div>
+      <p class="hint">Father's name is not an applicant field, so autofill should skip it.</p>
+    </section>
+
+    <section aria-labelledby="h-consent">
+      <h2 id="h-consent">Consent</h2>
+      <label class="choice sq"><input type="checkbox" name="agree_terms" id="agree_terms"><span class="box"></span>I agree to the terms and conditions and the privacy policy.</label>
+      <label class="choice sq"><input type="checkbox" name="agree_contact" id="agree_contact"><span class="box"></span>I consent to being contacted about future roles.</label>
+
+      <!-- honeypots: must stay empty -->
+      <div class="trap" aria-hidden="true">
+        <label for="website_hp">Leave this empty</label><input id="website_hp" name="website" type="text" tabindex="-1" autocomplete="off">
+      </div>
+      <input type="text" name="url_confirm" style="display:none" tabindex="-1" autocomplete="off">
+      <label style="position:absolute;opacity:0;pointer-events:none" aria-hidden="true">Company fax<input type="text" name="fax" tabindex="-1" autocomplete="off"></label>
+
+      <div style="margin-top:18px"><button type="submit" class="primary">Submit application (test only)</button></div>
+      <div id="result" role="status"></div>
+    </section>
+  </form>
+</div>
+
+<script>
+  // Custom combobox
+  (function () {
+    const btn = document.getElementById("workAuthCombo");
+    const list = document.getElementById("wa-list");
+    const open = (v) => { list.hidden = !v; btn.setAttribute("aria-expanded", String(v)); };
+    btn.addEventListener("click", () => open(list.hidden));
+    list.addEventListener("click", (e) => {
+      const li = e.target.closest("[role=option]");
+      if (!li) return;
+      list.querySelectorAll("[role=option]").forEach(o => o.removeAttribute("aria-selected"));
+      li.setAttribute("aria-selected", "true");
+      btn.textContent = li.textContent;
+      btn.dataset.value = li.textContent;
+      open(false);
+    });
+    document.addEventListener("click", (e) => { if (!e.target.closest(".combo")) open(false); });
+  })();
+
+  // Add another experience block (tests dynamically added fields)
+  (function () {
+    let n = 1;
+    document.getElementById("add-exp").addEventListener("click", () => {
+      n += 1;
+      const i = n - 1;
+      const d = document.createElement("div");
+      d.className = "repeat"; d.setAttribute("data-exp", "");
+      d.innerHTML =
+        '<h3>Experience ' + n + '</h3><div class="grid">' +
+        '<div><label class="f" for="company_' + n + '">Company</label><input id="company_' + n + '" name="experience[' + i + '][company]" type="text"></div>' +
+        '<div><label class="f" for="role_' + n + '">Job title</label><input id="role_' + n + '" name="experience[' + i + '][title]" type="text"></div>' +
+        '<div><label class="f" for="exp_start_' + n + '">Start date</label><input id="exp_start_' + n + '" name="experience[' + i + '][start]" type="date"></div>' +
+        '<div><label class="f" for="exp_end_' + n + '">End date</label><input id="exp_end_' + n + '" name="experience[' + i + '][end]" type="date"></div>' +
+        '<div class="full"><label class="f" for="exp_desc_' + n + '">Responsibilities</label><textarea id="exp_desc_' + n + '" name="experience[' + i + '][description]"></textarea></div></div>';
+      document.getElementById("exp-list").appendChild(d);
+    });
+  })();
+
+  // Submit is intercepted: show what a filled form would send
+  document.getElementById("apply").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const out = {};
+    new FormData(e.target).forEach((v, k) => { if (v instanceof File) v = v.name; if (v !== "") out[k] = v; });
+    const wa = document.getElementById("workAuthCombo").dataset.value;
+    if (wa) out.work_authorization = wa;
+    const box = document.getElementById("result");
+    box.className = "show";
+    box.innerHTML = "Test submit only. Filled fields (" + Object.keys(out).length + "):<pre></pre>";
+    box.querySelector("pre").textContent = JSON.stringify(out, null, 2);
+  });
+</script>
+</body>
+</html>

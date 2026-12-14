@@ -116,7 +116,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const unsure = Number(summary.unsure || 0);
     const missed = Number(summary.missed || 0);
 
-    summaryHeadline.textContent = `Filled ${filled}${summary.aiEnabled ? `, AI-assisted ${summary.aiAssisted || 0}` : ""}, Unsure ${unsure}, Missed ${missed}, ${summary.skippedSafety || 0} skipped by safety rules` +
+    summaryHeadline.textContent = `Filled ${filled}${summary.aiEnabled ? `, AI-assisted ${summary.aiAssisted || 0}` : ""}, Unsure ${unsure}, Missed ${missed}, Left for you ${summary.leftForYou||0}, ${summary.skippedSafety || 0} skipped by safety rules` +
       (summary.aiSkippedOptions ? `, ${summary.aiSkippedOptions} AI skipped (options not visible)` : "");
     pillFilled.textContent = `Filled ${filled}`;
     pillUnsure.textContent = `Unsure ${unsure}`;

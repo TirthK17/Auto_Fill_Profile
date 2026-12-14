@@ -184,6 +184,9 @@
    * Weights are calibrated so specific phrases beat generic tokens (e.g. "first name" vs "name").
    */
   const FIELD_RULES = [
+    { key: "personal.preferredName", phrases: ["preferred name","nickname","known as","name you go by","chosen name"].map(x=>[x,85]) },
+    { key: "preferences.availableFrom", phrases: ["earliest start","available from","date of joining","expected joining date","when can you start"].map(x=>[x,85]) },
+    { key: "preferences.discoverySource", phrases: ["how did you hear about","where did you find","where did you learn about","referral source","source of application","how did you find out","discovery source"].map(x=>[x,85]) },
     {
       key: "personal.firstName",
       phrases: [
@@ -584,7 +587,7 @@
         ["grade point", 52],
         ["sgpa", 50]
       ],
-      negatives: ["scale", "out of", "max", "maximum", "10th", "12th"]
+      negatives: ["scale", "max", "maximum", "10th", "12th"]
     },
     {
       key: "education.percentage",
@@ -973,6 +976,8 @@
   ];
 
   const VALUE_SYNONYMS = [
+    ["linkedin","linked in"],["company website","careers page","company careers page"],["referral","employee referral"],
+    ["job board","indeed","naukri","internshala"],["campus","college placement","campus placement"],["social media","twitter","x","instagram"],
     ["b tech", "btech", "b e", "bachelor of technology", "bachelor of engineering", "bachelors", "bachelor"],
     ["m tech", "mtech", "m e", "master of technology", "master of engineering", "masters", "master"],
     ["b sc", "bsc", "bachelor of science"],
@@ -1578,6 +1583,13 @@
     const prefs = p.preferences || {};
     const names = resolveNameParts(personal);
 
+    if (key === "personal.preferredName") return personal.preferredName || names.firstName;
+    if (key === "preferences.availableFrom") {
+      const date=prefs.availableFrom;
+      if (!date) return ["date","month"].includes(desc.type) ? "" : prefs.noticePeriod || "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date) return "";
+      return formatDateForInput(date,desc,settings?.dateFormat);
+    }
     if (key === "personal.firstName") return names.firstName;
     if (key === "personal.lastName") return names.lastName;
     if (key === "personal.fullName") return names.fullName;
@@ -1823,7 +1835,7 @@
         confidence,
         action: hasProfileValue
           ? "fill"
-          : item.desc?.isRequired
+          : item.desc?.isRequired || item.key==="preferences.availableFrom"
           ? "missed"
           : "no_profile_value"
       };

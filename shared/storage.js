@@ -112,7 +112,7 @@
       id: generateId("prof"),
       profileName: asString(profileName).trim() || "Untitled Profile",
       personal: {
-        firstName: "",
+        preferredName: "", firstName: "",
         lastName: "",
         fullName: "",
         email: "",
@@ -142,7 +142,7 @@
       projects: [createEmptyProject()],
       skills: [],
       preferences: {
-        noticePeriod: "",
+        availableFrom: "", noticePeriod: "",
         currentCTC: "",
         expectedCTC: "",
         willingToRelocate: "",
