@@ -61,3 +61,18 @@ test("safe 400 diagnostic",()=>{
  assert.equal(schemaField({error:{message:"generation_config.response_schema.items.properties[optionIndex].nullable key=private"}}),"optionIndex");
  assert.equal(schemaField({error:{message:"private value"}}),"unknown");
 });
+test("extension CSP and safe DOM sinks",()=>{
+ const manifest=require("../manifest.json");
+ assert.equal(manifest.content_security_policy.extension_pages,"script-src 'self'; object-src 'none'; base-uri 'none'");
+ for(const dir of [".","shared"])for(const file of fs.readdirSync(dir).filter(f=>/\.(js|html)$/.test(f)&&f!=="test-form.html")){
+  const source=fs.readFileSync(dir+"/"+file,"utf8");
+  assert.doesNotMatch(source,/\beval\s*\(|new\s+Function|innerHTML|<script[^>]+src=["'](?:https?:)?\/\/|\.src\s*=\s*["']https?:/i,file);
+ }
+ assert.match(fs.readFileSync("content.js","utf8"),/attachShadow\(\{ mode: "closed"/);
+});
+test("backup size, nested schema and prototype keys",()=>{
+ for(const p of [{profiles:[{personal:{email:{}}}]},{profiles:[{education:[3]}]},{answers:[{question:123}]},{settings:{overwriteExisting:"false"}},{profiles:[],extra:"x".repeat(5242880)}])assert.equal(S.validateImportPayload(p).valid,false);
+ const clean=S.validateImportPayload(JSON.parse('{"profiles":[{"personal":{"__proto__":{"x":1},"firstName":"A"}}]}'));
+ assert.ok(clean.valid);
+ assert.doesNotMatch(JSON.stringify(clean.normalized),/__proto__|aiSecret|aiConfig|aiCache/);
+});

@@ -156,6 +156,8 @@ async function run() {
       await route.fulfill({json:{candidates:[{content:{parts:[{text:JSON.stringify(result)}]}}]}});
     });
     const assisted=await send();
+    const exported=await options.evaluate(()=>globalThis.AutofillStorage.exportAllData());
+    assert.doesNotMatch(JSON.stringify(exported),/aiConfig|aiSecret|aiCache|test-key/);
     await golden();
     assert.equal(assisted.filled,39);
     assert.equal(assisted.aiAssisted,1,JSON.stringify([assisted.aiEnabled,assisted.report.find(r=>r.label==="Home base"),outbound,errors]));

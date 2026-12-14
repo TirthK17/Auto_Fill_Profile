@@ -572,6 +572,13 @@
       return { valid: false, errors: ["Imported JSON must be an object."], normalized: null };
     }
 
+    try {
+      const json=JSON.stringify(raw);
+      if(json.length>5*1024*1024 || (json.length>1024*1024 && new TextEncoder().encode(json).length>5*1024*1024)) throw Error();
+      raw=JSON.parse(json,(key,value)=>["__proto__","constructor","prototype"].includes(key)?undefined:value);
+    } catch {
+      return {valid:false,errors:["Invalid JSON or file exceeds 5 MB."],normalized:null};
+    }
     const hasRecognizedKey =
       "profiles" in raw ||
       "settings" in raw ||
@@ -603,6 +610,17 @@
       return { valid: false, errors, normalized: null };
     }
 
+    function conforms(value,template){
+      if(Array.isArray(template)) return Array.isArray(value) && value.every(v=>conforms(v,template[0]??""));
+      if(isRecord(template)) return isRecord(value) && Object.keys(template).every(k=>
+        !Object.hasOwn(value,k) || conforms(value[k],template[k]));
+      return typeof value===typeof template;
+    }
+    const shapes={profiles:[createEmptyProfile()],settings:createDefaultSettings(),answers:[normalizeAnswer({})],applications:[normalizeApplication({})]};
+    for(const [name,shape] of Object.entries(shapes)){
+      if(Object.hasOwn(raw,name) && !conforms(raw[name],shape)) errors.push("Invalid data types in "+name);
+    }
+    if(errors.length) return {valid:false,errors,normalized:null};
     const profiles =
       raw.profiles !== undefined ? raw.profiles.map(normalizeProfile) : undefined;
     const answers =

@@ -102,6 +102,8 @@ Before publishing, replace `replace-before-publishing@example.invalid` in `manif
 | `content_scripts (<all_urls>, all_frames, match_about_blank)` | Lets the matching engine detect and fill fields inside job portals and embedded ATS iframes (Greenhouse, Lever, Workday, etc.). |
 | Optional `https://generativelanguage.googleapis.com/*` | Requested from the AI tab when you enable Gemini. Used only by the background script. |
 
+There are no required host permissions. Firefox optional data collection categories cover contact and profile information (personallyIdentifyingInfo), labels and questions (websiteContent), application origin and path (browsingActivity), address (locationInfo), compensation (financialAndPaymentInfo) and the Gemini API credential (authenticationInfo). The extension pages allow packaged scripts only. Backups are limited to 5 MB and checked before import.
+
 Firefox 128 is the first release with [optional host permissions](https://github.com/mdn/browser-compat-data/blob/main/webextensions/manifest/optional_host_permissions.json). The minimum version keeps access to Google optional across browsers.
 
 ## Privacy

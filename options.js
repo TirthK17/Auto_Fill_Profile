@@ -1210,6 +1210,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!file) return;
 
     try {
+      if(file.size>5*1024*1024) return showImportStatus("Backup exceeds 5 MB.",true);
       const text = await file.text();
       if (file !== importFileInput.files?.[0]) return;
       const parsed = JSON.parse(text);
