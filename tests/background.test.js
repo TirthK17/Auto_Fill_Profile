@@ -74,7 +74,7 @@ function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl, aiEnv }) {
   };
   if (aiEnv) {
     mockChrome.permissions = {contains: async()=>true};
-    mockChrome.storage = {local:{
+    mockChrome.storage = {local:{setAccessLevel:aiEnv.access,
       get:async () => structuredClone(aiEnv.db),
       set:async patch => Object.assign(aiEnv.db,structuredClone(patch))
     }};
@@ -82,7 +82,7 @@ function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl, aiEnv }) {
       AutofillAI:require("../shared/ai"), TextEncoder, crypto:globalThis.crypto, fetch:aiEnv.fetch,
       navigator:{locks:{request:(_,fn)=>fn()}},
       AutofillStorage:{
-        migrateAiConfig:async()=>{}, todayLocal:()=>"today",
+        getSettings:async()=>({autoDetectForms:true,activeProfileId:"p"}),getAnswers:async()=>["private"],migrateAiConfig:aiEnv.migrate|| (async()=>{}), todayLocal:()=>"today",
         getAiConfig:async()=>({enabled:true,apiKey:"dummy",model:"test",dailyCap:10,maxFieldsPerRequest:25,cacheTtlDays:7}),
         getAllData:async()=>({profiles:[{id:"p",personal:{city:"Paris",state:"Texas"}}],settings:{activeProfileId:"p"},answers:[]})
       }
@@ -285,4 +285,21 @@ it("reports a failed frame when clearing highlights", async () => {
   });
   const response = await bg.dispatchRuntimeMessage({ action: "BG_CLEAR_HIGHLIGHTS", tabId: 1 });
   assert.equal(response.ok, false);
+});
+
+it("refuses unsolicited content profile and answer reads",async()=>{
+ const {dispatchRuntimeMessage:send}=loadBackgroundWithMock({aiEnv:{db:{}}});
+ const sender={tab:{id:9},url:"https://example.org"};
+ for(const action of ["BG_FILL_DATA","BG_ANSWERS"])assert.equal(await send({action},sender),null);
+ assert.deepEqual(Object.keys(await send({action:"BG_SETTINGS"},sender)),["autoDetectForms"]);
+});
+it("storage setup retries after either protection or migration fails",async()=>{
+ for(const failure of ["access","migrate"]){
+   let n=0;
+   const {dispatchRuntimeMessage:send}=loadBackgroundWithMock({aiEnv:{db:{},[failure]:async()=>{if(++n===1)throw Error("once");}}});
+   await new Promise(resolve=>setTimeout(resolve,10));
+   const response=await send({action:"BG_SETTINGS"},{tab:{id:1}});
+   assert.ok(response?.autoDetectForms);
+   assert.equal(n,2);
+ }
 });

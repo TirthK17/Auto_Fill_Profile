@@ -1175,7 +1175,7 @@
     return questionFor(scanPageFields().entries.find(e => e.el === el));
   }
 
-  let historyEntries=[];
+  let historyEntries=[], savedAnswers=[];
   function capture(entry) {
     const el=entry.innerInput || entry.el;
     const radios=entry.radioElements || (entry.kind==="aria-radiogroup" ? entry.descriptor.options.map(o=>o.el) : null);
@@ -1526,7 +1526,10 @@
 
     let result;
     try {
-      const {profile, settings} = await sendMessageAsync({action:"BG_FILL_DATA"});
+      const data=await sendMessageAsync({action:"BG_FILL_DATA",requestId});
+      if(!data) throw Error("Local storage unavailable. Retry Fill.");
+      const {profile,settings}=data;
+      savedAnswers=await sendMessageAsync({action:"BG_ANSWERS",requestId})||[];
 
       clearAllHighlights();
       const added=await expandSections(profile,settings);
@@ -1587,7 +1590,7 @@
     return result;
   }
 
-  async function fillSingleField(fieldKey) {
+  async function fillSingleField(fieldKey,requestId) {
     try {
       const target =
         (lastContextTarget && lastContextTarget.isConnected ? lastContextTarget : null) ||
@@ -1603,7 +1606,7 @@
         return { ok: false, error: "Cannot autofill this input type." };
       }
 
-      const {profile,settings} = await sendMessageAsync({action:"BG_FILL_DATA"});
+      const {profile,settings} = await sendMessageAsync({action:"BG_FILL_DATA",requestId});
       const names = globalThis.AutofillMatcher.resolveNameParts(profile?.personal);
 
       const lookup = {
@@ -1924,7 +1927,7 @@
     if (!shadow) return;
     shadow.querySelectorAll(".af-picker").forEach((n) => n.remove());
 
-    const answers = await sendMessageAsync({action:"BG_ANSWERS"});
+    const answers=savedAnswers;
     const h1 = document.querySelector("h1, h2");
     const detected = globalThis.AutofillMatcher.extractJobContext(
       document.title || "",
@@ -2220,12 +2223,9 @@
     if (!message || typeof message !== "object") return false;
 
     if (message.action === "CS_AI_PREVIEW") {
-      sendMessageAsync({action:"BG_FILL_DATA"}).then(data => {
-        const profile = data.profile;
-        const {entries} = scanPageFields();
-        const matches = globalThis.AutofillMatcher.matchFields(entries.map(e => e.descriptor),profile,data.settings);
-        sendResponse({job:pageJob(),fields:candidates(entries,matches,100).map(b => b.field),questions:entries.map(questionFor).filter(Boolean)});
-      }).catch(() => sendResponse(null));
+      const {entries}=scanPageFields();
+      const matches=globalThis.AutofillMatcher.matchFields(entries.map(e=>e.descriptor),{});
+      sendResponse({job:pageJob(),fields:candidates(entries,matches,100).map(b=>b.field),questions:entries.map(questionFor).filter(Boolean)});
       return true;
     }
     if (message.action === "CS_FILL_FORM") {
@@ -2236,7 +2236,7 @@
     }
 
     if (message.action === "CS_FILL_SINGLE_FIELD") {
-      fillSingleField(message.fieldKey)
+      fillSingleField(message.fieldKey,message.requestId)
         .then(sendResponse)
         .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
       return true;

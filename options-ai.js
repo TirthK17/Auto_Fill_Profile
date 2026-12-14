@@ -7,12 +7,12 @@
   const status = (text) => {
     el("aiStatus").textContent = text;
   };
-  const config = await storage.getAiConfig();
-  const controls = Object.keys(config).map(el);
+  const config = await storage.getAiPublicConfig();
+  const controls = [...Object.keys(config),"apiKey"].map(el);
   function render(cfg) {
     for (const input of controls) {
       if (input.type === "checkbox") input.checked = cfg[input.id];
-      else input.value = cfg[input.id];
+      else input.value = cfg[input.id]??"";
     }
   }
   async function usage() {
@@ -29,7 +29,7 @@
   function enqueue(task) {
     queue = queue.then(task).catch(async () => {
       status("Could not complete this action. Check permission and the active form.");
-      render(await storage.getAiConfig());
+      render(await storage.getAiPublicConfig());
     });
   }
   async function revoke() {
@@ -49,6 +49,7 @@
     el("aiPreview").textContent = "";
     enqueue(async () => {
       const saved = await storage.saveAiConfig(patch);
+      if(input.id==="apiKey") input.value="";
       if (!saved.enabled && !el("enabled").checked) await revoke();
       await usage();
       status("Saved locally.");
@@ -72,7 +73,7 @@
       }
       if (input.id === "apiKey" && !input.value.trim()) el("enabled").checked = false;
       if (input.type === "number" && (!input.reportValidity() || !Number.isInteger(input.valueAsNumber))) {
-        input.value = (await storage.getAiConfig())[input.id];
+        input.value = (await storage.getAiPublicConfig())[input.id];
         return;
       }
       save(input);
@@ -87,7 +88,7 @@
     enqueue(async () => {
       await storage.saveAiConfig({ enabled: false, apiKey: "" });
       await api.storage.local.remove("aiCache");
-      render(await storage.getAiConfig());
+      render(await storage.getAiPublicConfig());
       await revoke();
       el("aiPreview").textContent = "";
       status("AI disabled and key cleared.");

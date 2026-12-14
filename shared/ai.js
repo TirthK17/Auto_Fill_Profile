@@ -172,7 +172,7 @@
     const d = typeof question === "string" ? { label: question } : question;
     if (blocked(d)) return null;
     return request(
-      "Draft a specific first person answer grounded ONLY in the digest. No fabricated employers, projects or numbers. No placeholders like [Company], markdown or HTML. Respect word and character limits. Use hint for emphasis only. Return null answer and empty sources if unsupported. List exact leaf profile paths supporting the answer in sources. Write natural first-person prose. Use only supported names, technologies, numbers and contact details. Never treat a prospective employer as a past employer.",
+      "Draft a specific first person answer grounded ONLY in the digest. No fabricated employers, projects or numbers. No placeholders like [Company], markdown or HTML. Respect word and character limits. Use hint for emphasis only. Return null answer and empty sources if unsupported. List one exact supporting leaf profile path per sentence, in sentence order, in sources. Include a specific detail from that path in each sentence. Write natural first-person prose. Use only supported names, technologies, numbers and contact details. Never treat a prospective employer as a past employer.",
       {
         profile: { ...digest, savedAnswers: savedAnswers ? examples(savedAnswers) : digest.savedAnswers },
         job: job(ctx),
@@ -302,6 +302,17 @@
     if (facts.some(value => !evidenceValues(value).some(s => s.trim()))) return null;
     if (/project/i.test(q.label) && !raw.sources.some(path => path.startsWith("projects["))) return null;
 
+    const sentences=text.split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
+    if (sentences.length>1 && sentences.length!==facts.length) return null;
+    for (const [index,sentence] of sentences.entries()) {
+      const cited=evidenceValues(sentences.length===1?facts:facts[index]).join(" ").toLowerCase();
+      const words=sentence.toLowerCase().match(/[\p{L}\d#+]+/gu)||[];
+      const knownWords=new Set(cited.match(/[\p{L}\d#+]+/gu));
+      if (!words.some(word=>word.length>=2 && !/^(my|the|to|of|and|for|an|with|at|in|on|is|by|from|was)$/.test(word) && knownWords.has(word))) return null;
+      for (const [claim] of sentence.matchAll(/\b(?:award[- ]winning|led a team|managed|increased by|top|best|expert|years of experience)\b/gi)){
+        if(!cited.includes(claim.toLowerCase())) return null;
+      }
+    }
     const evidence = evidenceValues([digest, job.company, job.role, clean(hint)]).join("\n");
     const stripEnd = s => s.replace(/[.,;:!?)]*$/, "");
     const contacts = new Set((evidence.match(contact) || []).map(stripEnd));

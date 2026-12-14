@@ -107,7 +107,7 @@ async function run() {
     await open("sample-job-application-form");
     const result=await send();
     const golden=async()=>{
-      const actual=await page.evaluate(()=>Object.fromEntries([...document.querySelectorAll("input,textarea,select")].filter(el=>el.type!=="radio"||el.checked).map(el=>[el.id||el.name,el.type==="checkbox"?el.checked:el.value])));
+      const actual=await page.evaluate(()=>Object.fromEntries([...document.querySelectorAll("input,textarea,select")].filter(el=>el.id!=="extra"&&(el.type!=="radio"||el.checked)).map(el=>[el.id||el.name,el.type==="checkbox"?el.checked:el.value])));
       assert.deepEqual(actual,{first_name:"Asha",last_name:"Patel",preferred_name:"Ash",dob:"2003-08-15",email:"asha@example.com",mobile_no:"9876543210",phone_cc:"+91",nationality:"Indian",gender_sel:"Female",addr1:"12 Alkapuri Road",city:"Vadodara",state:"Gujarat",country:"India",pin:"390001",...profile.links,college_1:"MSU Baroda",degree_1:"B.Tech / B.E.",branch_1:"Computer Science",start_1:"2022",grad_1:"2026",cgpa_1:"8.9",tenth:"91",twelfth:"88",company_1:"Acme Labs",role_1:"SDE Intern",exp_start_1:"2025-05-01",exp_end_1:"",current_1:true,exp_desc_1:"",skills:"Python, Go, React",notice:"30 days",start_date:"2027-06-01",ctc:"40000",pref_loc:"Bengaluru",relocate:"Yes",sponsorship:"No",source:"LinkedIn",resume:"",q_why:"",q_project:"",q_strength:"",q_cover:"",veteran:"",disability:"",father_name:"",emp_ref:"",agree_terms:false,agree_contact:false,website_hp:"",url_confirm:"",fax:""});
       assert.equal(await page.textContent("#workAuthCombo"),profile.preferences.workAuthorization);
     };
@@ -142,6 +142,57 @@ async function run() {
     await save(profile);
     assert.deepEqual(errors,[]);
     assert.deepEqual(outbound,[]);
+    await page.reload();
+    await page.evaluate(()=>document.body.insertAdjacentHTML("afterbegin",'<input id="extra" aria-label="Home base">'));
+    await sw.evaluate(()=>{globalThis.chrome.permissions.contains=async()=>true;});
+    await options.evaluate(()=>globalThis.AutofillStorage.saveAiConfig({apiKey:"test-key",enabled:true}));
+    let unsafe=false;
+    await ctx.route("https://generativelanguage.googleapis.com/**",async route=>{
+      const body=route.request().postDataJSON();
+      const data=JSON.parse(body.contents[0].parts[0].text.slice(11,-12));
+      if(/veteran|disability|convicted|agree_terms|agree_contact|sponsorship|father.s name|certify|test-key/i.test(JSON.stringify(data))) unsafe=true;
+      const result=data.fields?data.fields.map(f=>({id:f.id,text:f.ariaLabel==="Home base"?"Vadodara":null,checked:null,optionIndex:null,source:f.ariaLabel==="Home base"?"personal.city":"none",confidence:1})):
+        {answer:"I worked at Acme Labs.",sources:["experience[0].company"]};
+      await route.fulfill({json:{candidates:[{content:{parts:[{text:JSON.stringify(result)}]}}]}});
+    });
+    const assisted=await send();
+    await golden();
+    assert.equal(assisted.filled,39);
+    assert.equal(assisted.aiAssisted,1,JSON.stringify([assisted.aiEnabled,assisted.report.find(r=>r.label==="Home base"),outbound,errors]));
+    assert.equal(await page.inputValue("#extra"),"Vadodara");
+    const cdp = await ctx.newCDPSession(page);
+    async function clickShadow(text) {
+      for (let i = 0; i < 25; i++) {
+        const { nodes } = await cdp.send("DOM.getFlattenedDocument", { depth: -1, pierce: true });
+        const label = nodes.find(
+          (n) =>
+            n.nodeType === 3 &&
+            n.nodeValue.endsWith(text) &&
+            nodes.find((p) => p.nodeId === n.parentId)?.nodeName === "BUTTON"
+        );
+        if (label) {
+          try {
+            const { model } = await cdp.send("DOM.getBoxModel", { nodeId: label.parentId });
+            const [x, y, , , x2, y2] = model.content;
+            return page.mouse.click((x + x2) / 2, (y + y2) / 2);
+          } catch {
+            /* Wait for the button to become visible. */
+          }
+        }
+        await page.waitForTimeout(100);
+      }
+      throw Error("Missing picker control " + text);
+    }
+    await cdp.send("DOM.enable");
+    await page.click("#q_why");
+    await clickShadow("Saved Answers");
+    await clickShadow("Draft with AI");
+    await page.waitForTimeout(500);
+    assert.equal(await page.inputValue("#q_why"),"");
+    await clickShadow("Insert");
+    assert.equal(await page.inputValue("#q_why"),"I worked at Acme Labs.");
+    assert.equal(unsafe,false);
+    assert.deepEqual(errors,[]);
     console.log("Golden form",result.filled,"filled",result.unsure,"unsure",result.missed,"missed");
   } finally {await ctx?.close();second.close();server.close();}
 }

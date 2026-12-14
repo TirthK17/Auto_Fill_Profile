@@ -49,3 +49,15 @@ test("URLs and mismatches",()=>{
    assert.equal(match(key,{links:{[key]:"https://"+wrong+"/a"}}).value,"");
  }
 });
+
+test("draft claims must be supported sentence by sentence",()=>{
+ const ai=require("../shared/ai"), p={projects:[{title:"Atlas"}]};
+ const check=answer=>ai.validateDraft({answer,sources:["projects[0].title"]},p,{label:"Describe a project"});
+ for(const s of ["I built award-winning Atlas.","I led a team of engineers on Atlas.","I built Atlas. I improved delivery."])assert.equal(check(s),null);
+ assert.equal(check("I built Atlas."),"I built Atlas.");
+});
+test("safe 400 diagnostic",()=>{
+ const {schemaField}=require("../scripts/ai-smoke");
+ assert.equal(schemaField({error:{message:"generation_config.response_schema.items.properties[optionIndex].nullable key=private"}}),"optionIndex");
+ assert.equal(schemaField({error:{message:"private value"}}),"unknown");
+});

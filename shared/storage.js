@@ -840,8 +840,9 @@
     return normalizeAiConfig((await callStorage("get","aiConfig")).aiConfig);
   }
 
-  // Private access is used only by extension background and AI options code.
+  // Extension documents never receive the stored secret.
   async function getAiConfig() {
+    if (typeof document!=="undefined" && !globalThis.AutofillBackground) return {...await getAiPublicConfig(),apiKey:await api.runtime.sendMessage({action:"BG_HAS_KEY"})};
     const {aiConfig, aiSecret} = await callStorage("get", ["aiConfig","aiSecret"]);
     return {...normalizeAiConfig(aiConfig), apiKey:aiSecret || ""};
   }

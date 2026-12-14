@@ -4,23 +4,43 @@
   if (typeof importScripts === "function") importScripts("shared/storage.js","shared/matcher.js","shared/ai.js");
   const ai = globalThis.AutofillAI;
   const storage = globalThis.AutofillStorage;
+  globalThis.AutofillBackground=true;
   const api = globalThis.browser ?? globalThis.chrome;
   const isBrowserNamespace =
     typeof globalThis.browser !== "undefined" && api === globalThis.browser;
 
   const LOG_PREFIX = "[Autofill]";
   // Chromium access levels cover the entire area, not individual keys.
-  const storageReady = (async () => {
-    if (!storage) return;
-    const area = api.storage.local;
-    if (area.setAccessLevel) await area.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"});
-    await storage.migrateAiConfig();
-  })().then(() => true, () => false);
+  let setup, retryAt=0;
+  function storageReady() {
+    if (!setup) setup=(async()=>{
+      if(!storage) return true;
+      if(retryAt>Date.now()) await new Promise(resolve=>setTimeout(resolve,retryAt-Date.now()));
+      const area=api.storage.local;
+      if(area.setAccessLevel) await area.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"});
+      await storage.migrateAiConfig();
+      return true;
+    })().catch(()=>{
+      setup=null;
+      retryAt=Date.now()+250;
+      return false;
+    });
+    return setup;
+  }
+  storageReady();
+  const activeFills=new Map();
+  async function duringFill(tabId,fn){
+    if(!await storageReady()) return {ok:false,error:"Local storage setup failed. Retry Fill in a moment."};
+    const requestId="fill_"+(globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2));
+    activeFills.set(requestId,tabId);
+    try {return await fn(requestId);}
+    finally {activeFills.delete(requestId);}
+  }
 
   async function publicData(action) {
-    if (!await storageReady) throw new Error("Local storage unavailable.");
+    if (!await storageReady()) throw new Error("Local storage unavailable.");
     switch (action) {
-      case "BG_SETTINGS": return storage.getSettings();
+      case "BG_SETTINGS": return {autoDetectForms:(await storage.getSettings()).autoDetectForms};
       case "BG_ANSWERS": return storage.getAnswers();
       case "BG_AI_PUBLIC": return storage.getAiPublicConfig();
       case "BG_FILL_DATA": {
@@ -324,7 +344,11 @@
     return collector;
   }
 
-  async function fillAllFrames(tabId) {
+  function fillAllFrames(tabId) {
+    return duringFill(tabId,requestId=>fillFrames(tabId,requestId));
+  }
+
+  async function fillFrames(tabId,requestId) {
     const tab = await getTabById(tabId);
     if (!tab || typeof tab.id !== "number") {
       return { ok: false, error: "No active tab found." };
@@ -336,7 +360,6 @@
       };
     }
 
-    const requestId = `fill_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     let frameIds = [];
     try {
       frameIds = await ensureContentScripts(tab.id);
@@ -382,6 +405,7 @@
       frameIds = [...collector.frameIds];
     }
 
+    if(!frameResponses.length) return {ok:false,error:"Could not access the form or local storage. Reload and retry Fill."};
     const summary = {
       ok: true,
       filled: 0,
@@ -569,10 +593,7 @@
           const targetFrameId = typeof info.frameId === "number" ? info.frameId : 0;
           try {
             await ensureContentScripts(tab.id, targetFrameId);
-            await sendToFrame(tab.id, targetFrameId, {
-              action: "CS_FILL_SINGLE_FIELD",
-              fieldKey: fieldItem.key
-            });
+            await duringFill(tab.id,requestId=>sendToFrame(tab.id,targetFrameId,{action:"CS_FILL_SINGLE_FIELD",fieldKey:fieldItem.key,requestId}));
           } catch (err) {
             console.warn(LOG_PREFIX, "Single field context fill error:", err?.message || err);
           }
@@ -660,7 +681,7 @@
 
   async function handleAi(message,sender) {
     const {action,job,question,requestId} = message;
-    if (!await storageReady) throw new ai.AiError("Local storage unavailable.");
+    if (!await storageReady()) throw new ai.AiError("Local storage unavailable.");
     const state = await aiState();
     const {config,digest,version} = state;
     if (action === "AI_PREVIEW") {
@@ -735,7 +756,16 @@
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || typeof message !== "object") return false;
 
+    if(message.action==="BG_HAS_KEY" && sender.url?.startsWith(api.runtime.getURL("options.html"))){
+      storageReady().then(async ready=>sendResponse(ready && Boolean((await storage.getAiConfig()).apiKey))).catch(()=>sendResponse(false));
+      return true;
+    }
     if (["BG_SETTINGS","BG_ANSWERS","BG_AI_PUBLIC","BG_FILL_DATA"].includes(message.action)) {
+      if(["BG_FILL_DATA","BG_ANSWERS"].includes(message.action) &&
+          (!sender.tab || activeFills.get(message.requestId)!==sender.tab.id || !activeFills.has(message.requestId))){
+        sendResponse(null);
+        return false;
+      }
       publicData(message.action).then(sendResponse).catch(() => sendResponse(null));
       return true;
     }
@@ -766,6 +796,7 @@
     }
 
     if (message.action === "BG_FILL_TAB") {
+      if(sender.tab && !sender.url?.startsWith(api.runtime.getURL(""))) return false;
       fillAllFrames(message.tabId)
         .then(sendResponse)
         .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
