@@ -1073,11 +1073,12 @@
       (!entry.innerInput || !ignored(buildQuickDescriptorForElement(entry.innerInput)));
   }
 
-  function describe(entry,id) {
+  function describe(entry,id,overwrite=false) {
+    if(entry && overwrite) entry={...entry,descriptor:{...entry.descriptor,hasValue:false}};
     if (!entry || !safeEntry(entry) || ai.blocked(entry.descriptor)) return;
     const d = {...entry.descriptor,kind:entry.kind,id};
-    if (entry.el.matches("input,textarea") && entry.el.type !== "checkbox" && entry.el.value) return;
-    if (entry.el.matches("select") && !isSelectUnfilled(entry.el)) return;
+    if (!overwrite && entry.el.matches("input,textarea") && entry.el.type !== "checkbox" && entry.el.value) return;
+    if (!overwrite && entry.el.matches("select") && !isSelectUnfilled(entry.el)) return;
     if (entry.kind === "custom-combobox") {
       const el = entry.el;
       d.options = collectVisibleDropdownOptions(el);
@@ -1097,8 +1098,8 @@
     highlightElement(el,"unsure");
   }
 
-  function applyMapping(entry,field,result) {
-    const current = describe(entry,field.id);
+  function applyMapping(entry,field,result,overwrite) {
+    const current = describe(entry,field.id,overwrite);
     if (!current || JSON.stringify(current.field) !== JSON.stringify(field)) return false;
     const {el,kind} = entry;
     const {optionIndex:index} = result;
@@ -1123,12 +1124,12 @@
     return fillNativeTextOrTextarea(el,value);
   }
 
-  function candidates(entries,matches,limit,unavailable = []) {
+  function candidates(entries,matches,limit,unavailable = [],overwrite=false) {
     const batch = [];
     for (let i=0; i<entries.length && batch.length<limit; i++) {
       const m = matches[i];
       if (m.key != null || !["unmatched","missed","no_profile_value"].includes(m.action)) continue;
-      const desc = describe(entries[i],"f"+i);
+      const desc = describe(entries[i],"f"+i,overwrite);
       if (desc) batch.push({el:entries[i].el,field:desc.field});
       else if (entries[i].kind === "custom-combobox" && safeEntry(entries[i]) && !ai.blocked(entries[i].descriptor)) {
         unavailable.push(entries[i]);
@@ -1154,6 +1155,50 @@
 
   function currentQuestion(el) {
     return questionFor(scanPageFields().entries.find(e => e.el === el));
+  }
+
+  let historyEntries=[];
+  function capture(entry) {
+    const el=entry.innerInput || entry.el;
+    const radios=entry.radioElements || (entry.kind==="aria-radiogroup" ? entry.descriptor.options.map(o=>o.el) : null);
+    const read=()=>radios ? radios.findIndex(r=>r.checked || r.getAttribute("aria-checked")==="true") :
+      el.type==="checkbox" ? el.checked : el.tagName==="SELECT" ? el.selectedIndex :
+      el.matches("input,textarea") ? el.value : el.textContent;
+    const before=read();
+    return ()=>{
+      const after=read();
+      if (after===before) return;
+      historyEntries.push(async ()=>{
+        if (!el.isConnected || read()!==after || !safeEntry(entry)) return false;
+        if (entry.kind==="aria-radiogroup") {
+          if (before<0 || unsafeClick(radios[before])) return false;
+          radios[before].click();
+        } else if (radios) {
+          radios.forEach((r,i)=>{r.checked=i===before;});
+          dispatchKeyAndInputEvents(radios[before<0?after:before],"");
+        } else if (el.type==="checkbox") fillCheckboxElement(el,before);
+        else if (el.tagName==="SELECT") {
+          el.selectedIndex=before;
+          dispatchKeyAndInputEvents(el,"");
+        } else if (el.matches("input,textarea")) fillNativeTextOrTextarea(el,before);
+        else if (entry.kind==="contenteditable") insertTextIntoTarget(el,before);
+        else if (entry.descriptor.hasValue) await fillCustomCombobox(entry,before);
+        return read()===before;
+      });
+    };
+  }
+
+  async function undoFill() {
+    dynamicObserver?.disconnect();
+    lastHandledRequestId=null;
+    clearAllHighlights();
+    const changes=historyEntries.splice(0).reverse();
+    let restored=0;
+    for (const restore of changes) {
+      try { if(await restore()) restored++; } catch { /* detached or replaced */ }
+    }
+    lastSummary=null;
+    return {ok:true,restored,failed:changes.length-restored};
   }
 
   function summaryText(res) {
@@ -1182,23 +1227,30 @@
       if (!entry || !entry.el) continue;
       if (processedSet && processedSet.has(entry.el)) continue;
 
+      const row={label:getFriendlyMissedLabel(entry.descriptor),kind:entry.kind==="native"?entry.descriptor.type:entry.kind,key:m.key||"",action:"left-for-you",reason:"No confident match"};
+      run.report.push(row);
+      run.rows.set(entry.el,row);
       if (ai.needsReview(m) || (entry.descriptor.type==="checkbox" && /consent|agree|terms/i.test(entry.descriptor.labelText))) {
+        row.reason="Personal decision";
         leftForYou++;
         highlightElement(entry.el,"missed");
         processedSet.add(entry.el);
         continue;
       }
       if (!safeEntry(entry) || (config.enabled && !m.key && !entry.descriptor.hasValue && ai.blocked(entry.descriptor))) {
+        Object.assign(row,{action:"skipped-safety",reason:"Protected field"});
         skippedSafety++;
         processedSet.add(entry.el);
         continue;
       }
       if (m.action === "ignore" || m.action === "open_question") {
+        if(m.action==="ignore") Object.assign(row,{action:"skipped-safety",reason:"Excluded control"});
         if (processedSet) processedSet.add(entry.el);
         continue;
       }
 
       if (m.action === "missed" && m.key) {
+        Object.assign(row,{action:"missed",reason:"Missing or invalid profile value"});
         if (!entry.descriptor.hasValue) {
           missed += 1;
           missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
@@ -1211,15 +1263,18 @@
       }
 
       if (m.action !== "fill") {
+        processedSet.add(entry.el);
         continue;
       }
 
       // Skip already-populated fields unless overwriteExisting is enabled
       if (entry.descriptor.hasValue && !settings.overwriteExisting) {
+        row.reason="Existing value preserved";
         if (processedSet) processedSet.add(entry.el);
         continue;
       }
 
+      const remember=capture(entry);
       let success = false;
       if (m.key==="preferences.discoverySource" && entry.descriptor.options &&
           !globalThis.AutofillMatcher.findBestOptionMatch(m.value,entry.descriptor.options)) {
@@ -1255,7 +1310,9 @@
 
       if (processedSet) processedSet.add(entry.el);
 
+      remember();
       if (success) {
+        Object.assign(row,{action:m.confidence==="unsure"?"unsure":"filled",reason:m.confidence==="unsure"?"Check match":"Profile match"});
         if (m.confidence === "unsure") {
           unsure += 1;
           if (settings.highlightFields) highlightElement(entry.el, "unsure");
@@ -1265,6 +1322,7 @@
         }
         await randomFieldDelay();
       } else {
+        Object.assign(row,{action:"missed",reason:"Control rejected value or no matching option"});
         missed += 1;
         missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
         if (settings.highlightFields) highlightElement(entry.el, "missed");
@@ -1273,7 +1331,7 @@
 
     if (config.enabled && run.calls < 3 && requestId === lastHandledRequestId) {
       const unavailable = [];
-      const batch = candidates(entries,matches,config.maxFieldsPerRequest,unavailable);
+      const batch = candidates(entries,matches,config.maxFieldsPerRequest,unavailable,settings.overwriteExisting);
       aiSkippedOptions = unavailable.length;
       const job = pageJob();
       entries.forEach(e => processedSet.add(e.el));
@@ -1286,7 +1344,11 @@
         const fresh = new Map(scanPageFields().entries.map(e => [e.el,e]));
         for (const {el,field} of batch) {
           const result = response?.results?.find(r => r.id === field.id);
-          if (result && applyMapping(fresh.get(el),field,result)) {
+          const current=fresh.get(el);
+          const remember=current && capture(current);
+          if (result && current && applyMapping(current,field,result,settings.overwriteExisting)) {
+            remember();
+            Object.assign(run.rows.get(el),{action:"ai-assisted",key:result.source||"",reason:"AI mapping"});
             aiAssisted++;
             markAi(el);
             if (field.isRequired) {
@@ -1308,7 +1370,10 @@
             const response = await sendMessageAsync({action:"AI_DRAFT_ANSWER",job,question,requestId}).catch(() => null);
             if (requestId !== lastHandledRequestId || JSON.stringify(currentQuestion(el)) !== JSON.stringify(question)) continue;
             if (response?.answer) {
+              const remember=capture(entry);
               insertTextIntoTarget(el,response.answer);
+              remember();
+              Object.assign(run.rows.get(el),{action:"ai-assisted",reason:"AI draft"});
               markAi(el);
               aiAssisted++;
               continue;
@@ -1350,8 +1415,8 @@
           const newEntries = entries.filter((e) => !processedSet.has(e.el));
           if (!newEntries.length) return;
           const delta = await fillMatchedEntries(newEntries, profile, settings, processedSet, run);
-          if (run.config.enabled && lastSummary && run.requestId === lastHandledRequestId) {
-            for (const k of ["filled","aiAssisted","aiSkippedOptions","skippedSafety","unsure","missed"]) lastSummary[k] += delta[k];
+          if (lastSummary && run.requestId === lastHandledRequestId) {
+            for (const k of ["filled","leftForYou","aiAssisted","aiSkippedOptions","skippedSafety","unsure","missed"]) lastSummary[k] += delta[k];
             lastSummary.missedLabels.push(...delta.missedLabels);
             if (delta.aiAssisted) showShadowToast(summaryText(lastSummary));
           }
@@ -1419,7 +1484,10 @@
       const { entries, fileInputs, skippedHidden = 0 } = scanPageFields();
       const processedSet = new WeakSet();
 
-      const run = {config:await getAiPublicConfig().catch(() => ({enabled:false})),requestId,calls:0};
+      historyEntries=[];
+      const report=[...fileInputs].map(el=>({label:getLabelText(el)||"Upload",kind:"file",key:"",action:"skipped-safety",reason:"Manual upload"}));
+      for(let i=0;i<skippedHidden;i++) report.push({label:"Hidden or protected field",kind:"hidden",key:"",action:"skipped-safety",reason:"Excluded control"});
+      const run = {report,rows:new WeakMap(),config:await getAiPublicConfig().catch(() => ({enabled:false})),requestId,calls:0};
       const res = await fillMatchedEntries(entries, profile, settings, processedSet, run);
 
       if (res.aiAssisted || (settings.highlightFields && (res.filled || res.unsure || res.missed))) {
@@ -1431,7 +1499,7 @@
       lastSummary = {
         ok: true,
         frameInstanceId: FRAME_INSTANCE_ID,
-        filled: res.filled, leftForYou:res.leftForYou,
+        report, filled: res.filled, leftForYou:res.leftForYou,
         aiEnabled:run.config.enabled,
         aiAssisted:res.aiAssisted,
         aiSkippedOptions:res.aiSkippedOptions,
@@ -1498,6 +1566,7 @@
         github: profile?.links?.github || ""
       };
 
+      if (!settings.overwriteExisting && (target.isContentEditable ? target.textContent : target.value)) return {ok:false,error:"Field already filled."};
       const value = lookup[fieldKey] || "";
       if (!value) {
         return { ok: false, error: `No ${fieldKey} saved in active profile.` };
@@ -1961,6 +2030,27 @@
     toast.className = "af-toast";
     toast.setAttribute("role", "status");
     toast.textContent = text;
+    if (lastSummary && window.top===window) {
+      const details=document.createElement("details"), heading=document.createElement("summary");
+      heading.textContent="Details";
+      details.append(heading);
+      details.ontoggle=()=>{if(details.open) clearTimeout(toastTimerId);};
+      for (const row of lastSummary.report) {
+        const line=document.createElement("div");
+        line.textContent=row.label+" - "+row.action+" ("+row.reason+")";
+        details.append(line);
+      }
+      const undo=document.createElement("button");
+      undo.type="button";
+      undo.textContent="Undo";
+      undo.onclick=async()=>{
+        const res=await sendMessageAsync({action:"BG_UNDO"});
+        toast.textContent="Restored "+res.restored+", unable to restore "+res.failed;
+      };
+      toast.style.maxHeight="50vh";
+      toast.style.overflow="auto";
+      toast.append(undo,details);
+    }
     shadow.appendChild(toast);
     toastTimerId = setTimeout(() => {
       toast.remove();
@@ -2102,6 +2192,12 @@
       return true;
     }
 
+    if(message.action==="CS_UNDO"){undoFill().then(sendResponse);return true;}
+    if(message.action==="CS_SUMMARY"){
+      showShadowToast(summaryText(message.summary));
+      sendResponse({ok:true});
+      return false;
+    }
     if (message.action === "CS_CLEAR_HIGHLIGHTS") {
       clearAllHighlights();
       sendResponse({ ok: true });

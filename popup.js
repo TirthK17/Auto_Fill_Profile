@@ -112,6 +112,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function renderSummary(summary) {
     if (!summary) return;
+    document.getElementById("undoBtn").disabled=false;
+    document.getElementById("report").replaceChildren(...(summary.report||[]).map(r=>{
+      const li=document.createElement("li");
+      li.textContent=[r.label,r.kind,r.key,r.action,r.reason].filter(Boolean).join(" - ");
+      return li;
+    }));
     const filled = Number(summary.filled || 0);
     const unsure = Number(summary.unsure || 0);
     const missed = Number(summary.missed || 0);
@@ -260,6 +266,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  document.getElementById("undoBtn").onclick=async event=>{
+    event.currentTarget.disabled=true;
+    const res=await callAsync(api.runtime,"sendMessage",{action:"BG_UNDO",tabId:activeTab.id}).catch(()=>null);
+    showBanner(res?.ok?"Restored "+res.restored+", unable to restore "+res.failed:"Undo unavailable.");
+    document.getElementById("report").replaceChildren();
+    summaryCard.classList.add("hidden");
+  };
   clearBtn.addEventListener("click", async () => {
     if (!activeTab?.id) return;
     try {

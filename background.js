@@ -397,6 +397,7 @@
     for (const r of frameResponses) {
       summary.aiEnabled ||= Boolean(r.aiEnabled);
       summary.aiSkippedOptions = (summary.aiSkippedOptions || 0) + Number(r.aiSkippedOptions || 0);
+      summary.report=(summary.report||[]).concat(r.report||[]);
       summary.leftForYou=(summary.leftForYou||0)+(r.leftForYou||0);
       summary.skippedSafety = (summary.skippedSafety || 0) + Number(r.skippedSafety || 0);
       summary.aiAssisted = (summary.aiAssisted || 0) + Number(r.aiAssisted || 0);
@@ -419,21 +420,24 @@
 
     // Remember only numeric frame IDs so a reopened popup can query already-injected frames.
     await api.storage?.session?.set({["fillFrames:"+tab.id]:frameIds}).catch(() => {});
+    if(summary.report?.length) sendToFrame(tab.id,0,{action:"CS_SUMMARY",summary}).catch(()=>{});
     await updateBadge(tab.id, summary);
     return summary;
   }
 
-  async function clearHighlightsAllFrames(tabId) {
+  async function clearHighlightsAllFrames(tabId,undo=false) {
     const tab = await getTabById(tabId);
     if (!tab || typeof tab.id !== "number" || isRestrictedUrl(tab.url)) {
       return { ok: false };
     }
     try {
-      const frameIds = await ensureContentScripts(tab.id);
+      const key="fillFrames:"+tab.id;
+      const frameIds = await ensureContentScripts(tab.id).catch(async()=> (await api.storage?.session?.get(key))?.[key]||[]);
       const targets = frameIds.length ? frameIds : [null];
       const results = await Promise.allSettled(
-        targets.map(fid => sendToFrame(tab.id, fid, { action: "CS_CLEAR_HIGHLIGHTS" }))
+        targets.map(fid => sendToFrame(tab.id, fid, { action: undo?"CS_UNDO":"CS_CLEAR_HIGHLIGHTS" }))
       );
+      if(undo) return {ok:true,restored:results.reduce((n,r)=>n+(r.value?.restored||0),0),failed:results.reduce((n,r)=>n+(r.value?.failed??1),0)};
       return { ok: results.every(result => result.status === "fulfilled" && result.value?.ok === true) };
     } catch (err) {
       console.warn(LOG_PREFIX, "Clear highlights error:", err?.message || err);
@@ -489,6 +493,7 @@
             } else {
               mergedLastSummary.aiEnabled ||= Boolean(val.lastSummary.aiEnabled);
               mergedLastSummary.aiSkippedOptions = (mergedLastSummary.aiSkippedOptions || 0) + Number(val.lastSummary.aiSkippedOptions || 0);
+              mergedLastSummary.report=(mergedLastSummary.report||[]).concat(val.lastSummary.report||[]);
               mergedLastSummary.leftForYou=(mergedLastSummary.leftForYou||0)+(val.lastSummary.leftForYou||0);
               mergedLastSummary.skippedSafety = (mergedLastSummary.skippedSafety || 0) + Number(val.lastSummary.skippedSafety || 0);
               mergedLastSummary.aiAssisted = (mergedLastSummary.aiAssisted || 0) + Number(val.lastSummary.aiAssisted || 0);
@@ -775,8 +780,8 @@
       return true;
     }
 
-    if (message.action === "BG_CLEAR_HIGHLIGHTS") {
-      clearHighlightsAllFrames(message.tabId)
+    if (["BG_CLEAR_HIGHLIGHTS","BG_UNDO"].includes(message.action)) {
+      clearHighlightsAllFrames(message.tabId??sender.tab?.id,message.action==="BG_UNDO")
         .then(sendResponse)
         .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
       return true;
