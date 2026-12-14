@@ -778,7 +778,18 @@
     }
   }
 
+  function constraintError(el,value) {
+    if(el.maxLength>=0 && String(value).length>el.maxLength) return "Exceeds maximum length";
+    if(["date","month","number"].includes(el.type)){
+      const probe=el.cloneNode(false);
+      probe.value=value;
+      if(!probe.value || !probe.validity.valid) return "Invalid format or outside min, max or step";
+    }
+    return "";
+  }
+
   function fillNativeTextOrTextarea(el, value) {
+    if(value!=="" && constraintError(el,value)) return false;
     const strVal = String(value);
     focusForFill(el);
     setNativeValue(el, strVal);
@@ -1320,7 +1331,7 @@
 
       remember();
       if (success) {
-        Object.assign(row,{action:m.confidence==="unsure"?"unsure":"filled",reason:m.confidence==="unsure"?"Check match":"Profile match"});
+        Object.assign(row,{action:m.confidence==="unsure"?"unsure":"filled",reason:m.reason||(m.confidence==="unsure"?"Check match":"Profile match")});
         if (m.confidence === "unsure") {
           unsure += 1;
           if (settings.highlightFields) highlightElement(entry.el, "unsure");
@@ -1330,7 +1341,7 @@
         }
         await randomFieldDelay();
       } else {
-        Object.assign(row,{action:"missed",reason:"Control rejected value or no matching option"});
+        Object.assign(row,{action:"missed",reason:constraintError(entry.el,m.value)||"Control rejected value or no matching option"});
         missed += 1;
         missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
         if (settings.highlightFields) highlightElement(entry.el, "missed");

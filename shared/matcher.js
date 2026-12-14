@@ -1021,6 +1021,11 @@
     ["12", "dec", "december"]
   ];
 
+  const regions = new Map();
+  for (const pair of ("AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming|DC District of Columbia|"+
+    "AP Andhra Pradesh|AR Arunachal Pradesh|AS Assam|BR Bihar|CG Chhattisgarh|GA Goa|GJ Gujarat|HR Haryana|HP Himachal Pradesh|JH Jharkhand|KA Karnataka|KL Kerala|MP Madhya Pradesh|MH Maharashtra|MN Manipur|ML Meghalaya|MZ Mizoram|NL Nagaland|OD Odisha|PB Punjab|RJ Rajasthan|SK Sikkim|TN Tamil Nadu|TS Telangana|TR Tripura|UP Uttar Pradesh|UK Uttarakhand|WB West Bengal|DL Delhi|JK Jammu and Kashmir|CH Chandigarh|PY Puducherry|LA Ladakh|AN Andaman and Nicobar Islands|LD Lakshadweep").toLowerCase().split("|")) {
+    regions.set(pair.slice(3),pair.slice(0,2));
+  }
   const SYNONYM_LOOKUP = new Map();
   for (const group of VALUE_SYNONYMS) {
     const groupSet = new Set(group);
@@ -1581,6 +1586,17 @@
     return { firstName: "", lastName: "", fullName: "" };
   }
 
+  function profileUrl(raw,key) {
+    if (!raw || typeof raw!=="string" || /^(null|undefined|\[object Object\])$/i.test(raw.trim())) return "";
+    try {
+      const url=new URL("https://"+raw.trim().replace(/^https?:\/\//i,""));
+      if (url.username || url.password || !url.hostname.includes(".")) return "";
+      const domains={linkedin:["linkedin.com"],github:["github.com"],leetcode:["leetcode.com"],twitter:["twitter.com","x.com"]};
+      if (domains[key] && !domains[key].some(d=>url.hostname===d||url.hostname.endsWith("."+d))) return "";
+      return "https://"+raw.trim().replace(/^https?:\/\//i,"");
+    } catch {return "";}
+  }
+
   function resolveValueForMatch(key, sectionIndex, profile, desc, contextFlags, settings) {
     if (!profile || !key) return "";
     const p = profile;
@@ -1660,7 +1676,7 @@
       return personal[key.slice("personal.".length)] || "";
     }
     if (key.startsWith("links.")) {
-      return links[key.slice("links.".length)] || "";
+      return profileUrl(links[key.slice(6)],key.slice(6));
     }
     if (key.startsWith("preferences.")) {
       const prefKey = key.slice("preferences.".length);
@@ -1710,7 +1726,7 @@
     if (key.startsWith("projects.")) {
       const subKey = key.slice("projects.".length);
       const item = Array.isArray(p.projects) ? p.projects[sectionIndex] : null;
-      return item ? item[subKey] || "" : "";
+      return subKey==="link"?profileUrl(item?.link):item?.[subKey]||"";
     }
 
     return "";
@@ -1839,6 +1855,17 @@
       );
 
       const d=item.desc;
+      if (typeof value==="string") {
+        value=value.trim();
+        if (/^(null|undefined|\[object Object\])$/i.test(value)) value="";
+        if(d.type==="number" && /CTC$/.test(item.key)) value=value.replace(/[\p{Sc},\s]/gu,"");
+        if(d.tagName==="textarea" && d.maxLength>0 && value.length>d.maxLength){
+          const cut=value.slice(0,d.maxLength);
+          value=(/\s/.test(value[d.maxLength])?cut:cut.replace(/\S+$/,"")).trimEnd();
+          item.confidence="unsure";
+          item.reason="Shortened to a whole word";
+        }
+      }
       if(d.skillGroup) value=profile.skills?.some(x=>x.toLowerCase()===(d.labelText||d.ariaLabel).trim().toLowerCase())?true:"";
       if(value && ["personal.dobMonth","education.gradMonth"].includes(item.key) && d.options){
         const month=new Date(2000,+value-1,1).toLocaleString("en",{month:"long"});
@@ -1922,8 +1949,12 @@
           !/^yes\b/.test(optTextNorm)) continue;
       if (targetSynonyms === SYNONYM_LOOKUP.get("no") && /^yes\b/.test(optTextNorm)) continue;
 
+      if(targetNorm==="no" && /^not applicable/.test(optTextNorm)) continue;
+      if(targetNorm==="india" && optTextNorm==="indiana") continue;
+      if(targetNorm==="male" && optTextNorm==="female") continue;
       let score = 0;
-      if(/^\+\d+$/.test(targetRaw) && optTextRaw.match(/\+\d+/)?.[0]===targetRaw) score=98;
+      if(regions.get(targetNorm)===optTextNorm || regions.get(optTextNorm)===targetNorm) score=88;
+      else if(/^\+\d+$/.test(targetRaw) && optTextRaw.match(/\+\d+/)?.[0]===targetRaw) score=98;
       else if (optTextLower && optTextLower === targetLower) {
         score = 100;
       } else if (optValLower && optValLower === targetLower) {

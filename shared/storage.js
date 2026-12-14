@@ -71,8 +71,9 @@
   }
 
   function asString(value) {
-    if (value === null || value === undefined) return "";
-    return String(value);
+    if (!["string","number","boolean"].includes(typeof value)) return "";
+    const text=String(value).trim();
+    return /^(undefined|null|\[object Object\])$/i.test(text)?"":text;
   }
 
   function createEmptyEducation() {

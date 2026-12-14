@@ -96,6 +96,13 @@ async function run() {
       }
       assert.deepEqual(errors,[],name);
     }
+    await save({...profile,experience:[{description:"Built resilient tools"}],preferences:{expectedCTC:"$40,000"}});
+    await open("limits");
+    const limits=await send();
+    assert.deepEqual(await page.locator("body>input,body>textarea").evaluateAll(els=>els.map(el=>el.value)),["40000","$40,000","","","","Built",""]);
+    assert.equal(limits.missed,4);
+    assert.ok(limits.unsure);
+    assert.ok(await page.locator("#protected input").evaluateAll(els=>els.every(el=>el.type==="checkbox"?!el.checked:!el.value)));
     await save(profile);
     await open("sample-job-application-form");
     const result=await send();

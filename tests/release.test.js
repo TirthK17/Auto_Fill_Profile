@@ -24,3 +24,28 @@ test("discovery, preferred name and availability",()=>{
  assert.equal(match("When can you start",p,"month").value,"2027-06");
  for(const [x,y] of [["Company website","Careers page"],["Referral","Employee referral"],["Indeed","Job board"],["Campus","College placement"],["Twitter","Social media"]])assert.ok(M.findBestOptionMatch(x,[{text:y}]));
 });
+
+test("profile leaf fuzz and name spacing",()=>{
+ for(const bad of [undefined,null," undefined ","null","[object Object]",{},["null"]]){
+   const p=S.createEmptyProfile();
+   function corrupt(o){for(const k of Object.keys(o)){
+     if(k==="skills")o[k]=[bad];
+     else if(typeof o[k]==="object") corrupt(o[k]);
+     else o[k]=bad;
+   }}
+   corrupt(p);
+   assert.doesNotMatch(JSON.stringify(S.normalizeProfile(p)),/undefined|null|object Object/i);
+ }
+ assert.equal(S.normalizeProfile({personal:{firstName:"  dE  la "}}).personal.firstName,"dE  la");
+});
+test("option boundaries and geography",()=>{
+ for(const [x,y] of [["No","Not applicable"],["Male","Female"],["India","Indiana"],["Yes","No, I am not"]])assert.equal(M.findBestOptionMatch(x,[{text:y}]),null);
+ for(const [x,y] of [["Yes","Yes, I am willing to relocate"],["No","No, I am not"],["California","CA"],["TX","Texas"],["Gujarat","GJ"],["MH","Maharashtra"],["India","IN"],["+91","India (+91)"]])assert.ok(M.findBestOptionMatch(x,[{text:y}]),x);
+ assert.equal(match("Do you require sponsorship?",{preferences:{workAuthorization:"Authorized"}}).value,"No");
+});
+test("URLs and mismatches",()=>{
+ for(const [key,host,wrong] of [["linkedin","linkedin.com","github.com"],["github","github.com","linkedin.com"],["leetcode","leetcode.com","github.com"]]){
+   assert.equal(match(key,{links:{[key]:host+"/a"}}).value,"https://"+host+"/a");
+   assert.equal(match(key,{links:{[key]:"https://"+wrong+"/a"}}).value,"");
+ }
+});
