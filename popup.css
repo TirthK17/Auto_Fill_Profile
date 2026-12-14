@@ -183,3 +183,9 @@ body { width: 384px; }
   padding-top: 2px;
 }
 
+
+.ai-badge{margin-left:8px;background:var(--green-bg);color:var(--green-text);padding:3px 8px;font-size:12px;letter-spacing:0;border-radius:12px;vertical-align:middle}
+#missing{margin:4px 0 8px;font-size:12px;color:var(--text-muted)}
+#completeness{width:100%;display:block}
+summary{cursor:pointer;font-weight:600}
+#report{max-height:180px;overflow:auto;overflow-wrap:anywhere;padding-left:22px;font-size:12px}

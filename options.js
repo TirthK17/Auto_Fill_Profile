@@ -168,6 +168,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   function switchTab(tabName) {
     for (const btn of tabBtns) {
       const active = btn.dataset.tab === tabName;
+      btn.tabIndex=active?0:-1;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", active ? "true" : "false");
     }
@@ -176,7 +177,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  tabBtns.forEach((btn) => {
+  tabBtns.forEach((btn,index) => {
+    btn.addEventListener("keydown",event=>{
+      const direction={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      const next=tabBtns[(index+direction+tabBtns.length)%tabBtns.length];
+      next.click();
+      next.focus();
+    });
     btn.addEventListener("click", () => {
       switchTab(btn.dataset.tab);
       history.replaceState(null, "", `#${btn.dataset.tab}`);
@@ -211,6 +220,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     wrap.className = "field";
     const lbl = document.createElement("label");
     lbl.textContent = labelText;
+    inputEl.setAttribute("aria-label",labelText);
     wrap.append(lbl, inputEl);
     return wrap;
   }
@@ -523,6 +533,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     ];
 
     for (const [input, errNode, ok, msg] of checks) {
+      input.setAttribute("aria-invalid",String(!ok));
+      input.setAttribute("aria-describedby",errNode.id);
       input.classList.toggle("invalid", !ok);
       errNode.textContent = ok ? "" : msg;
     }
@@ -903,6 +915,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       card.className = "answer-card";
 
       const qInput = document.createElement("input");
+      qInput.setAttribute("aria-label","Saved question");
       qInput.type = "text";
       qInput.className = "input";
       qInput.placeholder = "Question prompt (e.g. Why do you want to join {company}?)";
@@ -913,6 +926,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
 
       const aArea = document.createElement("textarea");
+      aArea.setAttribute("aria-label","Reusable answer");
       aArea.className = "input";
       aArea.rows = 4;
       aArea.placeholder = "Write your reusable answer template…";
@@ -1042,6 +1056,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       const tdStatus = document.createElement("td");
       const statusSel = document.createElement("select");
+      statusSel.setAttribute("aria-label","Application status");
       statusSel.className = "input";
       statusSel.setAttribute("aria-label", `Status for ${app.company}`);
       for (const st of storage.VALID_APP_STATUSES) {

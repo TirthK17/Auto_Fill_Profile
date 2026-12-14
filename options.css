@@ -472,3 +472,14 @@ textarea.input {
 .mt-12 { margin-top: 12px; }
 .mb-12 { margin-bottom: 12px; }
 .hidden { display: none !important; }
+
+/* Keep the custom choice slot in the same place when the value changes. */
+.field > select[aria-controls] + input[hidden] { display:block !important; visibility:hidden; }
+.input::placeholder {color:var(--text-muted);opacity:1}
+@media(max-width:480px) {
+  .app-shell {padding:16px 12px;}
+  .sidebar,.toolbar,.toolbar-actions,.toolbar-group,.tab-panel,.grid-2,.grid-3 {min-width:0;max-width:100%}
+  .toolbar-actions,.toolbar-group,.answer-card-foot {flex-wrap:wrap}
+  .page-title {font-size:26px}
+  .card {padding:14px}
+}

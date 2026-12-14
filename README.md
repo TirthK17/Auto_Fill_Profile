@@ -178,3 +178,5 @@ For a live schema check, set `GEMINI_API_KEY` in the process environment and opt
 - **Cross-Origin Restricted Frames / Browser Pages**: Browser internal pages (`chrome://`, `about:`), extension stores, and third-party CAPTCHA iframes block script execution by design.
 - **Heavy Canvas / Non-DOM Editors**: Custom canvas-rendered widgets or third-party virtualized controls without standard inputs/ARIA roles cannot be filled automatically.
 - **`file://` Local Testing**: Chromium browsers block content scripts on `file://` URLs unless **Allow access to file URLs** is enabled on the extension details page; serving `test-form.html` over `http://localhost` avoids this.
+
+On Windows, Linux and ChromeOS the default is Ctrl+Shift+F. On macOS use Control+Shift+F (MacCtrl in the manifest). A browser conflict may require reassignment. The popup shows missing common profile fields, Fill empty only, the latest in-memory report and Undo. Undo preserves subsequent edits and reports controls that could not be restored. Reloading a page discards its history.

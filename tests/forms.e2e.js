@@ -33,6 +33,35 @@ async function run() {
     await options.goto("chrome-extension://" + extension + "/options.html#ai");
     await options.locator("#enabled").waitFor();
 
+    await options.setViewportSize({width:360,height:800});
+    await options.emulateMedia({colorScheme:"dark"});
+    await options.click('[data-tab="profiles"]');
+    const unlabelled=await options.locator("input,textarea,select").evaluateAll(els=>els.filter(el=>!el.labels.length&&!el.getAttribute("aria-label")&&!el.getAttribute("aria-labelledby")).map(el=>el.id||el.placeholder));
+    assert.deepEqual(unlabelled,[]);
+    assert.ok(await options.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const height=()=>options.evaluate(()=>document.documentElement.scrollHeight);
+    const before=await height();
+    await options.selectOption("#pGender","Other");
+    assert.equal(await height(),before);
+    await options.fill("#pEmail","bad");
+    await options.waitForTimeout(600);
+    assert.match(await options.textContent("#saveIndicator"),/Saved/);
+    assert.equal(await options.getAttribute("#pEmail","aria-invalid"),"true");
+    await options.focus('[data-tab="profiles"]');
+    await options.keyboard.press("ArrowRight");
+    assert.equal(await options.getAttribute('[data-tab="answers"]',"aria-selected"),"true");
+    const popup=await ctx.newPage();
+    await popup.goto("chrome-extension://"+extension+"/popup.html");
+    await popup.waitForSelector("#completeness");
+    assert.ok(await popup.isChecked("#emptyOnly"));
+    assert.match(await popup.textContent("#missing"),/phone/i);
+    await popup.uncheck("#emptyOnly");
+    await popup.waitForFunction(async()=> (await globalThis.AutofillStorage.getSettings()).overwriteExisting);
+    await popup.check("#emptyOnly");
+    await popup.waitForFunction(async()=> !(await globalThis.AutofillStorage.getSettings()).overwriteExisting);
+    await popup.close();
+    await options.reload();
+    await options.waitForSelector("#answerSearch");
     const profile={
       personal:{firstName:"Asha",lastName:"Patel",preferredName:"Ash",email:"asha@example.com",phone:"+919876543210",dob:"2003-08-15",gender:"Female",nationality:"Indian",city:"Vadodara",state:"Gujarat",country:"India",pincode:"390001",address:"12 Alkapuri Road"},
       links:{linkedin:"https://linkedin.com/in/asha",github:"https://github.com/asha",portfolio:"https://asha.example",leetcode:"https://leetcode.com/asha"},
@@ -73,6 +102,7 @@ async function run() {
         for(const id of ["full","country"])for(const ev of ["input","change"])assert.equal(await page.getAttribute("#"+id,"data-"+ev),id==="full"?expected[0]:"India");
         assert.ok(!await page.evaluate(()=>window.advanced));
         await page.evaluate(()=>document.querySelector("#step").hidden=false);
+        assert.equal((await options.evaluate(async()=> (await globalThis.AutofillStorage.getActiveProfile()).personal.email)),"asha@example.com");
         await send();
         assert.equal(await page.inputValue("#step input"),"asha@example.com");
       }

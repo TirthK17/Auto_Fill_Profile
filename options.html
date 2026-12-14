@@ -365,7 +365,7 @@
           <p class="panel-desc">Shown in a floating picker on open-ended textareas. Use <code>{company}</code> and <code>{role}</code> placeholders.</p>
         </div>
         <div class="toolbar-actions">
-          <input id="answerSearch" type="search" class="input search-sm" placeholder="Search answers…">
+          <input id="answerSearch" aria-label="Search saved answers" type="search" class="input search-sm" placeholder="Search answers…">
           <button type="button" id="addAnswerBtn" class="btn btn-primary">+ Add Answer</button>
         </div>
       </div>
@@ -422,8 +422,8 @@
 
       <section class="card section-card">
         <div class="toolbar-inline">
-          <input id="trackerSearch" type="search" class="input search-sm" placeholder="Filter by company, role, notes…">
-          <select id="trackerStatusFilter" class="input select-sm">
+          <input id="trackerSearch" aria-label="Search applications" type="search" class="input search-sm" placeholder="Filter by company, role, notes…">
+          <select id="trackerStatusFilter" aria-label="Filter application status" class="input select-sm">
             <option value="ALL">All Statuses</option>
             <option value="Applied">Applied</option>
             <option value="Interview">Interview</option>
@@ -511,7 +511,7 @@
               <input id="setHighlight" type="checkbox">
               <span>
                 <strong>Highlight fill results</strong>
-                <small>Green = filled, Yellow = unsure, Red = missed required (clears after 8s)</small>
+                <small>Green = filled, Yellow = unsure, Red = missed or needs review (clears after 8s)</small>
               </span>
             </label>
           </div>

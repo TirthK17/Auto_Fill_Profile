@@ -164,6 +164,7 @@
     if (!url) return false;
     const lower = url.toLowerCase();
     return (
+      /\.pdf(?:[?#]|$)/.test(lower) ||
       lower.startsWith("chrome://") ||
       lower.startsWith("edge://") ||
       lower.startsWith("brave://") ||

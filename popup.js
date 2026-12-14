@@ -93,6 +93,24 @@ document.addEventListener("DOMContentLoaded", async () => {
   const missedList = document.getElementById("missedList");
 
   let activeTab = null;
+  const toggle=document.getElementById("emptyOnly");
+  let restricted=false;
+  let profiles=[];
+  function updateProfile(){
+    const p=profiles.find(p=>p.id===profileSelect.value);
+    const common=["firstName","lastName","email","phone","city","state","country","pincode"];
+    const missing=common.filter(k=>!p?.personal[k]);
+    const count=common.length-missing.length;
+    document.getElementById("completeness").value=count;
+    document.getElementById("missing").textContent=count+"/8 complete"+(missing.length?". Missing "+missing.map(k=>k.replace("Name"," name")).join(", "):"");
+    const hasProfile=p && [p.personal,p.links,p.preferences,...p.education,...p.projects,...p.experience,p.skills].some(group=>Object.values(group).some(Boolean));
+    fillBtn.disabled=restricted||!hasProfile;
+    if(!hasProfile) showBanner("Add profile details in Options to start filling.","error");
+  }
+  toggle.onchange=async()=>{
+    try {await globalThis.AutofillStorage.saveSettings({overwriteExisting:!toggle.checked});}
+    catch {toggle.checked=!toggle.checked;showBanner("Could not save fill preference.","error");}
+  };
 
   if (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")) {
     shortcutHint.textContent = "Control+Shift+F";
@@ -177,6 +195,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     const data = await globalThis.AutofillStorage.getAllData();
     applyTheme(data.settings.theme);
+    profiles=data.profiles;
+    toggle.checked=!data.settings.overwriteExisting;
 
     for (const prof of data.profiles) {
       const opt = document.createElement("option");
@@ -187,13 +207,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       profileSelect.appendChild(opt);
     }
+    updateProfile();
   } catch (err) {
     console.warn(LOG_PREFIX, "Failed to load profiles in popup:", err);
     showBanner("Could not load saved profiles.", "error");
   }
 
   try {
-    if ((await globalThis.AutofillStorage.getAiPublicConfig()).enabled) document.querySelector(".brand-title").append(" \u00b7 AI on");
+    if ((await globalThis.AutofillStorage.getAiPublicConfig()).enabled) {
+      const badge=document.createElement("span");
+      badge.className="ai-badge";badge.textContent="AI on";
+      document.querySelector(".brand-title").append(badge);
+    }
     const tabs = await callAsync(api.tabs, "query", { active: true, currentWindow: true });
     activeTab = Array.isArray(tabs) ? tabs[0] || null : null;
     logDate.value = globalThis.AutofillStorage.todayLocal();
@@ -205,10 +230,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
 
       if (ctx?.restricted) {
+        restricted=true;
         pageStatusText.textContent = "Browser internal page";
         fillBtn.disabled = true;
         clearBtn.disabled = true;
-        showBanner("Autofill is disabled on browser internal pages and extension stores.", "info");
+        showBanner("Autofill cannot access browser pages, extension stores or PDF viewers.", "info");
       } else {
         const count = Number(ctx?.fieldCount || 0);
         pageStatusText.textContent =
@@ -233,6 +259,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   profileSelect.addEventListener("change", async () => {
     try {
       await globalThis.AutofillStorage.setActiveProfileId(profileSelect.value);
+      updateProfile();
+      if(fillBtn.disabled)return;
       showBanner("Active profile updated.", "success");
       bannerTimer = setTimeout(hideBanner, 1800);
     } catch (err) {

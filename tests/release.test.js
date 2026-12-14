@@ -76,3 +76,10 @@ test("backup size, nested schema and prototype keys",()=>{
  assert.ok(clean.valid);
  assert.doesNotMatch(JSON.stringify(clean.normalized),/__proto__|aiSecret|aiConfig|aiCache/);
 });
+
+test("dark theme text contrast",()=>{
+ const css=fs.readFileSync("shared/interface.css","utf8");
+ const colors=Object.fromEntries([...css.matchAll(/--([\w-]+): light-dark\([^,]+, #([a-f0-9]{6})\)/g)].map(m=>[m[1],m[2]]));
+ function lum(hex){return hex.match(/../g).map(h=>parseInt(h,16)/255).reduce((n,x,i)=>n+[.2126,.7152,.0722][i]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4),0);}
+ for(const [fg,bg] of [["text","surface"],["text-muted","surface-alt"],["red-text","red-bg"],["yellow-text","yellow-bg"],["green-text","green-bg"]])assert.ok((lum(colors[fg])+.05)/(lum(colors[bg])+.05)>=4.5);
+});

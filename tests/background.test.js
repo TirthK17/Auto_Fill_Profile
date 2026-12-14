@@ -6,8 +6,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl, aiEnv }) {
+function loadBackgroundWithMock({ tabUrl,executeScriptImpl, sendMessageImpl, aiEnv }) {
   const runtimeListeners = [];
+  let command,menu;
   let badgeText = "";
 
   const mockChrome = {
@@ -22,10 +23,10 @@ function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl, aiEnv }) {
     contextMenus: {
       removeAll: (cb) => cb && cb(),
       create: (_p, cb) => cb && cb(),
-      onClicked: { addListener: () => {} }
+      onClicked: { addListener: fn => {menu=fn;} }
     },
     commands: {
-      onCommand: { addListener: () => {} }
+      onCommand: { addListener: fn => {command=fn;} }
     },
     action: {
       setBadgeBackgroundColor: (_opts, cb) => cb && cb(),
@@ -38,7 +39,7 @@ function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl, aiEnv }) {
       executeScript: (opts, cb) => executeScriptImpl(opts, cb)
     },
     tabs: {
-      get: (tabId, cb) => cb({ id: tabId, url: "https://example.com/apply" }),
+      get: (tabId, cb) => cb({ id: tabId, url: tabUrl || "https://example.com/apply" }),
       query: (_q, cb) => cb([{ id: 1, url: "https://example.com/apply" }]),
       sendMessage: (tabId, msg, optsOrCb, maybeCb) => {
         const cb = typeof optsOrCb === "function" ? optsOrCb : maybeCb;
@@ -110,7 +111,7 @@ function loadBackgroundWithMock({ executeScriptImpl, sendMessageImpl, aiEnv }) {
   }
 
   return {
-    dispatchRuntimeMessage,
+    dispatchRuntimeMessage,command,menu,
     getBadgeText: () => badgeText
   };
 }
@@ -301,5 +302,21 @@ it("storage setup retries after either protection or migration fails",async()=>{
    const response=await send({action:"BG_SETTINGS"},{tab:{id:1}});
    assert.ok(response?.autoDetectForms);
    assert.equal(n,2);
+ }
+});
+it("shortcut and context menu dispatch form and field commands",async()=>{
+ const actions=[];
+ const bg=loadBackgroundWithMock({executeScriptImpl:(_,cb)=>cb([{frameId:0,result:true}]),sendMessageImpl:(_id,msg,_opts,cb)=>{actions.push(msg.action);cb({ok:true});}});
+ bg.command("fill-form");
+ bg.menu({menuItemId:"autofill-fill-all"},{id:1});
+ bg.menu({menuItemId:"autofill-field-email"},{id:1});
+ await new Promise(resolve=>setTimeout(resolve,60));
+ assert.equal(actions.filter(a=>a==="CS_FILL_FORM").length,2);
+ assert.ok(actions.includes("CS_FILL_SINGLE_FIELD"));
+});
+it("browser, store and PDF tabs are restricted",async()=>{
+ for(const tabUrl of ["chrome://settings","https://chromewebstore.google.com/detail/example","https://example.org/cv.pdf?v=1"]){
+   const bg=loadBackgroundWithMock({tabUrl});
+   assert.ok((await bg.dispatchRuntimeMessage({action:"BG_GET_PAGE_CONTEXT",tabId:1})).restricted);
  }
 });

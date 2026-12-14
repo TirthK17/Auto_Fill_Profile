@@ -25,6 +25,10 @@
     <section class="card" aria-label="Profile selection">
       <label for="profileSelect" class="field-label">Active Profile</label>
       <select id="profileSelect" class="select-input"></select>
+      <label for="completeness">Common fields</label>
+      <meter id="completeness" min="0" max="8" value="0"></meter>
+      <p id="missing" aria-live="polite"></p>
+      <label><input type="checkbox" checked id="emptyOnly"> Fill empty only</label>
     </section>
 
     <section class="actions" aria-label="Quick actions">
