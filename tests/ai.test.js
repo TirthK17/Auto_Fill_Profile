@@ -64,6 +64,11 @@ test("AI sensitivity uses own words and narrowly scoped survey context", () => {
     assert.ok(!ai.blocked({label:"Email",sectionHeading}));
   }
 });
+test("attestations and protected questions stay manual even with a matching profile field", () => {
+  const ds = ["I certify my full name", "Disability contact email", "Veteran status"].map(labelText => ({labelText,autocomplete:"name",type:"text"}));
+  const matches = require("../shared/matcher").matchFields(ds, {personal:{fullName:"Asha Patel"}});
+  assert.ok(matches.every(ai.needsReview));
+});
 test("minimal digest, ignored and review-only fields never sent or filled", () => {
   assert.doesNotMatch(JSON.stringify(body), /secret/);
   assert.equal(ai.buildProfileDigest(profile, { includeDob: true }).personal.dob, "secret");

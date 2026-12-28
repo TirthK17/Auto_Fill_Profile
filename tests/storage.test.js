@@ -217,6 +217,41 @@ describe("Task 9: dead manualTriggerOnly setting removed from normalized setting
 });
 
 describe("Storage failure handling", () => {
+  it("serializes overlapping tracker and settings edits without losing either write", async () => {
+    resetDb({profiles:[{id:"first"},{id:"second"}],settings:{activeProfileId:"first"},applications:[{id:"old",company:"Existing"}]});
+    await Promise.all([
+      storage.addApplication({company:"One"}),
+      storage.addApplication({company:"Two"}),
+      storage.updateApplicationById("old",{status:"Offer"}),
+      storage.saveSettings({theme:"dark"}),
+      storage.setActiveProfileId("second")
+    ]);
+    assert.deepEqual(mockDb.applications.map(a=>a.company),["Two","One","Existing"]);
+    assert.equal(mockDb.applications[2].status,"Offer");
+    assert.equal(mockDb.settings.activeProfileId,"second");
+    assert.equal(mockDb.settings.theme,"dark");
+  });
+
+  it("rejects duplicate and unrecognized records before changing storage", async () => {
+    resetDb({answers:[{id:"saved",question:"Keep",answer:"This"}]});
+    for (const payload of [
+      {profiles:[{id:"one",profileName:"A"},{id:" one ",profileName:"B"}]},
+      {applications:[{id:"dup",company:"One"},{id:"dup",company:"Two"}]},
+      {answers:[{id:"old",extra:"unknown"}]}, {answers:[{question:" ",answer:""}]}
+    ]) await assert.rejects(storage.importData(payload,"replace"));
+    assert.deepEqual(mockDb,{answers:[{id:"saved",question:"Keep",answer:"This"}]});
+  });
+
+  it("merging just answers leaves other records untouched", async () => {
+    const profiles = [{id:"active",profileName:"Keep"}];
+    resetDb({profiles});
+    await storage.importData({answers:[{question:"Why?",answer:"Because"}]});
+    assert.deepEqual(mockDb.profiles,profiles);
+    assert.equal(mockDb.applications,undefined);
+    assert.equal(mockDb.settings,undefined);
+    assert.equal(storage.normalizeSettings({overwriteExisting:"false"},profiles).overwriteExisting,false);
+  });
+
   it("does not overwrite existing applications if reading them fails", async () => {
     resetDb({ applications: [{ id: "original" }] });
     const area = globalThis.chrome.storage.local;

@@ -686,7 +686,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   async function persistProfilesNow() {
-    const profile = syncScalarInputsToProfile();
+    // The input handler already updated its profile. The picker may have changed since.
+    const profile = getEditingProfile();
     if (!profile) return;
     const valid = validateInlineFields(profile);
     try {
@@ -732,18 +733,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   setActiveProfileChk.addEventListener("change", async () => {
     const profile = getEditingProfile();
     if (!profile) return;
-    if (setActiveProfileChk.checked) {
-      state.settings = await storage.setActiveProfileId(profile.id);
+    const target = setActiveProfileChk.checked ? profile : state.profiles.find(p => p.id !== profile.id);
+    if (!target) {
+      setActiveProfileChk.checked = true;
+      return;
+    }
+    setActiveProfileChk.disabled = true;
+    try {
+      state.settings = await storage.setActiveProfileId(target.id);
       renderProfilePicker();
       setSaveStatus("Saved ✓", "saved");
-    } else if (state.settings.activeProfileId === profile.id && state.profiles.length > 1) {
-      const other = state.profiles.find((p) => p.id !== profile.id);
-      if (other) {
-        state.settings = await storage.setActiveProfileId(other.id);
-        renderProfilePicker();
-      }
-    } else {
-      setActiveProfileChk.checked = true;
+    } catch {
+      setSaveStatus("Could not change active profile", "error");
+    } finally {
+      setActiveProfileChk.checked = editingProfileId === state.settings.activeProfileId;
+      setActiveProfileChk.disabled = false;
     }
   });
 
@@ -752,15 +756,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderProfileForm();
   });
 
-  newProfileBtn.addEventListener("click", async () => {
+  async function changeProfiles(profiles, selectedId) {
+    // Keep both the editor and its selection intact if the storage write fails.
+    profileForm.inert = true;
+    for (const control of [profilePicker,newProfileBtn,dupProfileBtn,delProfileBtn]) control.disabled = true;
+    try {
+      if (!await flushPendingSaves()) return;
+      const res = await storage.saveProfiles(profiles);
+      state.profiles = res.profiles;
+      state.settings = res.settings;
+      editingProfileId = selectedId;
+      renderProfileForm();
+      setSaveStatus("Saved ✓", "saved");
+    } catch {
+      setSaveStatus("Could not update profiles", "error");
+    } finally {
+      profileForm.inert = false;
+      for (const control of [profilePicker,newProfileBtn,dupProfileBtn]) control.disabled = false;
+      delProfileBtn.disabled = state.profiles.length <= 1;
+    }
+  }
+
+  newProfileBtn.addEventListener("click", () => {
     const created = storage.createEmptyProfile(`Profile ${state.profiles.length + 1}`);
-    state.profiles.push(created);
-    editingProfileId = created.id;
-    const res = await storage.saveProfiles(state.profiles);
-    state.profiles = res.profiles;
-    state.settings = res.settings;
-    renderProfileForm();
-    setSaveStatus("Saved ✓", "saved");
+    return changeProfiles([...state.profiles,created], created.id);
   });
 
   dupProfileBtn.addEventListener("click", async () => {
@@ -771,13 +790,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       id: storage.generateId("prof"),
       profileName: `${src.profileName} (Copy)`
     });
-    state.profiles.push(copy);
-    editingProfileId = copy.id;
-    const res = await storage.saveProfiles(state.profiles);
-    state.profiles = res.profiles;
-    state.settings = res.settings;
-    renderProfileForm();
-    setSaveStatus("Saved ✓", "saved");
+    return changeProfiles([...state.profiles,copy], copy.id);
   });
 
   delProfileBtn.addEventListener("click", async () => {
@@ -785,13 +798,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const idx = state.profiles.findIndex((p) => p.id === editingProfileId);
     if (idx === -1) return;
     if (!window.confirm("Delete this profile and all its saved details?")) return;
-    state.profiles.splice(idx, 1);
-    editingProfileId = state.profiles[0].id;
-    const res = await storage.saveProfiles(state.profiles);
-    state.profiles = res.profiles;
-    state.settings = res.settings;
-    renderProfileForm();
-    setSaveStatus("Saved ✓", "saved");
+    const remaining = state.profiles.filter((_, i) => i !== idx);
+    return changeProfiles(remaining, remaining[0].id);
   });
 
   addEduBtn.addEventListener("click", () => {
@@ -962,10 +970,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
         if (!window.confirm("Delete this saved answer?")) return;
-        state.answers = state.answers.filter((a) => a.id !== item.id);
-        state.answers = await storage.saveAnswers(state.answers);
-        renderAnswers();
-        setSaveStatus("Saved ✓", "saved");
+        try {
+          if (!await flushPendingSaves()) return;
+          state.answers = await storage.saveAnswers(state.answers.filter(a => a.id !== item.id));
+          renderAnswers();
+          setSaveStatus("Saved ✓", "saved");
+        } catch {
+          setSaveStatus("Could not delete saved answer", "error");
+        }
       });
 
       foot.append(phGroup, delBtn);
@@ -985,6 +997,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       answer: ""
     };
     state.answers.unshift(newItem);
+    scheduleAnswersSave();
     answerSearch.value = "";
     renderAnswers();
     const firstInput = answersList.querySelector("input");
@@ -1067,11 +1080,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusSel.appendChild(opt);
       }
       statusSel.addEventListener("change", async () => {
-        state.applications = await storage.updateApplicationById(app.id, {
-          status: statusSel.value
-        });
-        renderTracker();
-        setSaveStatus("Saved ✓", "saved");
+        try {
+          state.applications = await storage.updateApplicationById(app.id, {status: statusSel.value});
+          renderTracker();
+          setSaveStatus("Saved ✓", "saved");
+        } catch {
+          statusSel.value = app.status;
+          setSaveStatus("Could not update application", "error");
+        }
       });
       tdStatus.appendChild(statusSel);
 
@@ -1097,9 +1113,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
         if (!window.confirm("Delete this application from the tracker?")) return;
-        state.applications = await storage.deleteApplicationById(app.id);
-        renderTracker();
-        setSaveStatus("Saved ✓", "saved");
+        try {
+          state.applications = await storage.deleteApplicationById(app.id);
+          renderTracker();
+          setSaveStatus("Saved ✓", "saved");
+        } catch {
+          setSaveStatus("Could not delete application", "error");
+        }
       });
       tdActions.appendChild(delBtn);
 

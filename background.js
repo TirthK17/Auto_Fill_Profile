@@ -308,7 +308,8 @@
       if (idleTimer) clearTimeout(idleTimer);
       if (resultsMap.size === 0) return;
       if (startedFrames.size) {
-        if ([...startedFrames].every(key => finishedFrames.has(key))) finish();
+        // A fast frame can finish before another frame's start message arrives.
+        if ([...startedFrames].every(key => finishedFrames.has(key))) idleTimer = setTimeout(finish,100);
         return;
       }
       idleTimer = setTimeout(finish, 1500);
@@ -331,11 +332,11 @@
         scheduleIdleCheck();
       },
       addResult(res, senderFrameId) {
-        if (settled || !res || !res.ok) return;
+        if (settled || !res) return;
         const key =
           res.frameInstanceId ||
           (typeof senderFrameId === "number" ? `fid_${senderFrameId}` : `anon_${resultsMap.size}`);
-        resultsMap.set(key, res);
+        if (res.ok) resultsMap.set(key, res);
         finishedFrames.add(key);
         scheduleIdleCheck();
       }
@@ -407,6 +408,15 @@
     }
 
     if(!frameResponses.length) return {ok:false,error:"Could not access the form or local storage. Reload and retry Fill."};
+    const summary = summarizeFrames(frameResponses);
+    // Remember only numeric frame IDs so a reopened popup can query already-injected frames.
+    await api.storage?.session?.set({["fillFrames:"+tab.id]:frameIds}).catch(() => {});
+    if(summary.report?.length) sendToFrame(tab.id,0,{action:"CS_SUMMARY",summary}).catch(()=>{});
+    await updateBadge(tab.id, summary);
+    return summary;
+  }
+
+  function summarizeFrames(frameResponses) {
     const summary = {
       ok: true,
       filled: 0,
@@ -443,10 +453,6 @@
       }
     }
 
-    // Remember only numeric frame IDs so a reopened popup can query already-injected frames.
-    await api.storage?.session?.set({["fillFrames:"+tab.id]:frameIds}).catch(() => {});
-    if(summary.report?.length) sendToFrame(tab.id,0,{action:"CS_SUMMARY",summary}).catch(()=>{});
-    await updateBadge(tab.id, summary);
     return summary;
   }
 
@@ -457,12 +463,17 @@
     }
     try {
       const key="fillFrames:"+tab.id;
-      const frameIds = await ensureContentScripts(tab.id).catch(async()=> (await api.storage?.session?.get(key))?.[key]||[]);
+      let frameIds = await ensureContentScripts(tab.id).catch(()=>[]);
+      if (!frameIds.length) frameIds = (await api.storage?.session?.get(key))?.[key]||[];
       const targets = frameIds.length ? frameIds : [null];
       const results = await Promise.allSettled(
         targets.map(fid => sendToFrame(tab.id, fid, { action: undo?"CS_UNDO":"CS_CLEAR_HIGHLIGHTS" }))
       );
-      if(undo) return {ok:true,restored:results.reduce((n,r)=>n+(r.value?.restored||0),0),failed:results.reduce((n,r)=>n+(r.value?.failed??1),0)};
+      if(undo) return {
+        ok:results.some(r=>r.value?.ok),
+        restored:results.reduce((n,r)=>n+(r.value?.restored||0),0),
+        failed:results.reduce((n,r)=>n+(r.value?.failed??1),0)
+      };
       return { ok: results.every(result => result.status === "fulfilled" && result.value?.ok === true) };
     } catch (err) {
       console.warn(LOG_PREFIX, "Clear highlights error:", err?.message || err);
@@ -502,7 +513,7 @@
         );
         let mainCtx = null;
         let totalFields = 0;
-        let mergedLastSummary = null;
+        const summaries = [];
 
         for (let i = 0; i < results.length; i += 1) {
           const item = results[i];
@@ -512,27 +523,7 @@
           if (frameIds[i] === 0 || !mainCtx) {
             mainCtx = val;
           }
-          if (val.lastSummary) {
-            if (!mergedLastSummary) {
-              mergedLastSummary = { ...val.lastSummary, missedLabels: [...(val.lastSummary.missedLabels || [])] };
-            } else {
-              mergedLastSummary.aiEnabled ||= Boolean(val.lastSummary.aiEnabled);
-              mergedLastSummary.aiSkippedOptions = (mergedLastSummary.aiSkippedOptions || 0) + Number(val.lastSummary.aiSkippedOptions || 0);
-              mergedLastSummary.report=(mergedLastSummary.report||[]).concat(val.lastSummary.report||[]);
-              mergedLastSummary.leftForYou=(mergedLastSummary.leftForYou||0)+(val.lastSummary.leftForYou||0);
-              mergedLastSummary.skippedSafety = (mergedLastSummary.skippedSafety || 0) + Number(val.lastSummary.skippedSafety || 0);
-              mergedLastSummary.aiAssisted = (mergedLastSummary.aiAssisted || 0) + Number(val.lastSummary.aiAssisted || 0);
-              mergedLastSummary.filled += Number(val.lastSummary.filled || 0);
-              mergedLastSummary.unsure += Number(val.lastSummary.unsure || 0);
-              mergedLastSummary.missed += Number(val.lastSummary.missed || 0);
-              mergedLastSummary.fileInputCount += Number(val.lastSummary.fileInputCount || 0);
-              for (const lbl of val.lastSummary.missedLabels || []) {
-                if (!mergedLastSummary.missedLabels.includes(lbl)) {
-                  mergedLastSummary.missedLabels.push(lbl);
-                }
-              }
-            }
-          }
+          if (val.lastSummary) summaries.push(val.lastSummary);
         }
 
         if (mainCtx) {
@@ -544,7 +535,7 @@
             company: mainCtx.company || "",
             role: mainCtx.role || "",
             fieldCount: totalFields,
-            lastSummary: mergedLastSummary
+            lastSummary: summaries.length ? summarizeFrames(summaries) : null
           };
         }
       }
@@ -654,7 +645,7 @@
     const profile = data.profiles.find(p => p.id === data.settings.activeProfileId) || data.profiles[0];
     const config = await storage.getAiConfig();
     const digest = ai.buildProfileDigest(profile,{...config,savedAnswers:data.answers});
-    return {config,digest,version:await hash([profile,digest,config.model])};
+    return {config,digest,overwrite:data.settings.overwriteExisting,version:await hash([profile,digest,config.model])};
   }
 
   async function fieldPlan(fields,state,job) {
@@ -669,7 +660,7 @@
       const group = JSON.stringify([d.sectionHeading,d.label || d.ariaLabel || d.placeholder]);
       const occurrence = positions.get(d.id) ?? counts.get(group) ?? 0;
       counts.set(group,occurrence+1);
-      const key = await hash([version,occurrence,d.label,d.options,d.type,d.kind,d.ariaLabel,d.placeholder,d.sectionHeading,d.parentText]);
+      const key = await hash([version,ai.job(job),occurrence,d.label,d.options,d.type,d.kind,d.ariaLabel,d.placeholder,d.sectionHeading,d.parentText]);
       keys.set(d.id,key);
       const hit = aiCache[key];
       const cached = hit && Date.now()-hit.time < config.cacheTtlDays*86400000 &&
@@ -690,7 +681,7 @@
       const frames = await ensureContentScripts(message.tabId).catch(() => [0]);
       const bodies = [];
       for (const frame of frames) {
-        const page = await sendToFrame(message.tabId,frame,{action:"CS_AI_PREVIEW"});
+        const page = await sendToFrame(message.tabId,frame,{action:"CS_AI_PREVIEW",overwrite:state.overwrite});
         const plan = await fieldPlan(page.fields,state,page.job);
         if (plan.body) bodies.push(plan.body);
         if (config.autoDraftOnFill && page.job.company && page.job.role) {
@@ -752,6 +743,10 @@
     if (area === "local" && (changes.profiles || changes.answers)) {
       api.storage.local.remove("aiCache").catch(() => {});
     }
+  });
+
+  api.tabs.onRemoved?.addListener(tabId => {
+    api.storage?.session?.remove("fillFrames:"+tabId).catch(()=>{});
   });
 
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {

@@ -146,6 +146,32 @@ async function run() {
     assert.ok(limits.unsure);
     assert.ok(await page.locator("#protected input").evaluateAll(els=>els.every(el=>el.type==="checkbox"?!el.checked:!el.value)));
     await save(profile);
+    await options.evaluate(()=>globalThis.AutofillStorage.saveSettings({highlightFields:false}));
+    await open("guards");
+    const guards=await send();
+    assert.equal(await page.frameLocator("iframe").locator("body > input").inputValue(),"");
+    assert.deepEqual(await page.locator("#protected input,#protected select,#protected [role=textbox]").evaluateAll(els=>
+      els.filter(el=>el.value || el.textContent && el.matches("[role=textbox]")).map(el=>el.getAttribute("aria-label"))),[]);
+    assert.equal(await page.inputValue("#auth"),"Yes");
+    assert.deepEqual(await page.locator("#multi option:checked").allTextContents(),["France","Spain"]);
+    assert.ok(guards.missedLabels.includes("Mystery field"));
+    assert.equal(guards.missed,guards.report.filter(r=>r.action==="missed").length);
+    assert.equal(guards.leftForYou,guards.report.filter(r=>r.action==="left-for-you").length);
+    await page.waitForFunction(()=>document.querySelector("#host").shadowRoot.querySelector("input")?.value==="Patel");
+    await page.evaluate(()=>{
+      const city = document.createElement("input");
+      city.placeholder="City";
+      document.querySelector("#host").shadowRoot.append(city);
+    });
+    await page.waitForFunction(()=>document.querySelector("#host").shadowRoot.querySelector("[placeholder=City]").value==="Vadodara");
+    assert.equal(await page.locator("[data-autofill-highlight]").count(),0);
+    await page.fill("#first","Manual");
+    const restored=await send("BG_UNDO");
+    assert.equal(restored.failed,1);
+    assert.equal(await page.inputValue("#first"),"Manual");
+    assert.equal(await page.inputValue("#host input"),"");
+    assert.equal(await page.inputValue("#auth"),"");
+    await options.evaluate(()=>globalThis.AutofillStorage.saveSettings({highlightFields:true}));
     await open("sample-job-application-form");
     const result=await send();
     const golden=async()=>{

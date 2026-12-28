@@ -1,0 +1,33 @@
+<meta charset="utf-8"><title>Job application</title>
+<section id="protected">
+  <fieldset disabled><input aria-label="Email"></fieldset>
+  <input aria-label="First name" aria-readonly="true">
+  <div aria-disabled="true"><input aria-label="Last name"></div>
+  <input autocomplete="section-payment billing cc-name" aria-label="Full name">
+  <input aria-label="I certify my full name">
+  <input aria-label="Reference first name">
+  <input aria-label="Type your full name as a signature">
+  <input aria-label="Email" style="position:absolute;top:-1200px">
+  <input aria-label="Disability contact email">
+  <div role="textbox" aria-label="Full name"></div>
+  <select aria-label="Country"><option value="">Choose</option><optgroup disabled label="Unavailable"><option>India</option></optgroup></select>
+  <select aria-label="Country"><option value="">Choose</option><option hidden>India</option></select>
+  <input aria-label="Phone" pattern="[0-9]{8}">
+  <input aria-label="City" minlength="20">
+  <input aria-label="Email" onfocus="this.readOnly=true">
+  <select aria-label="State" onchange="this.selectedIndex=0"><option value="">Choose</option><option>Gujarat</option></select>
+</section>
+<select id="multi" multiple aria-label="Country"><option selected>France</option><option selected>Spain</option><option>India</option></select>
+<select id="auth" aria-label="Are you legally authorized to work?"><option value="">Choose</option><option>Yes</option><option>No</option></select>
+<input id="required" aria-label="Mystery field" required>
+<input id="first" aria-label="First name">
+<div id="host"></div>
+<iframe hidden src="/child.html"></iframe>
+<script>
+  const root = document.querySelector("#host").attachShadow({mode:"open"});
+  document.querySelector("#first").addEventListener("input", () => {
+    const input = document.createElement("input");
+    input.placeholder = "Last name";
+    root.append(input);
+  }, {once:true});
+</script>

@@ -96,6 +96,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   const toggle=document.getElementById("emptyOnly");
   let restricted=false;
   let profiles=[];
+  let selectedId="";
+  let busy=true;
+  const undoBtn=document.getElementById("undoBtn");
+  function setBusy(value) {
+    busy=value;
+    profileSelect.disabled=value || !profiles.length;
+    toggle.disabled=value || !profiles.length;
+    if (value) fillBtn.disabled=true;
+    else updateProfile();
+  }
+  setBusy(true);
   function updateProfile(){
     const p=profiles.find(p=>p.id===profileSelect.value);
     const common=["firstName","lastName","email","phone","city","state","country","pincode"];
@@ -103,13 +114,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     const count=common.length-missing.length;
     document.getElementById("completeness").value=count;
     document.getElementById("missing").textContent=count+"/8 complete"+(missing.length?". Missing "+missing.map(k=>k.replace("Name"," name")).join(", "):"");
-    const hasProfile=p && [p.personal,p.links,p.preferences,...p.education,...p.projects,...p.experience,p.skills].some(group=>Object.values(group).some(Boolean));
-    fillBtn.disabled=restricted||!hasProfile;
-    if(!hasProfile) showBanner("Add profile details in Options to start filling.","error");
+    const hasProfile=p && (p.tenthPercentage || p.twelfthPercentage ||
+      [p.personal,p.links,p.preferences,...p.education,...p.projects,...p.experience,p.skills].some(group=>Object.values(group).some(Boolean)));
+    fillBtn.disabled=busy||!activeTab?.id||restricted||!hasProfile;
+    if(p && !hasProfile && !restricted) showBanner("Add profile details in Options to start filling.","error");
   }
   toggle.onchange=async()=>{
+    setBusy(true);
     try {await globalThis.AutofillStorage.saveSettings({overwriteExisting:!toggle.checked});}
     catch {toggle.checked=!toggle.checked;showBanner("Could not save fill preference.","error");}
+    finally {setBusy(false);}
   };
 
   if (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")) {
@@ -130,7 +144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function renderSummary(summary) {
     if (!summary) return;
-    document.getElementById("undoBtn").disabled=false;
+    undoBtn.disabled=false;
     document.getElementById("report").replaceChildren(...(summary.report||[]).map(r=>{
       const li=document.createElement("li");
       li.textContent=[r.label,r.kind,r.key,r.action,r.reason].filter(Boolean).join(" - ");
@@ -196,6 +210,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const data = await globalThis.AutofillStorage.getAllData();
     applyTheme(data.settings.theme);
     profiles=data.profiles;
+    selectedId=data.settings.activeProfileId;
     toggle.checked=!data.settings.overwriteExisting;
 
     for (const prof of data.profiles) {
@@ -207,7 +222,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       profileSelect.appendChild(opt);
     }
-    updateProfile();
   } catch (err) {
     console.warn(LOG_PREFIX, "Failed to load profiles in popup:", err);
     showBanner("Could not load saved profiles.", "error");
@@ -256,23 +270,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (activeTab?.url) logUrl.value = activeTab.url;
   }
 
+  setBusy(false);
   profileSelect.addEventListener("change", async () => {
+    setBusy(true);
     try {
-      await globalThis.AutofillStorage.setActiveProfileId(profileSelect.value);
-      updateProfile();
-      if(fillBtn.disabled)return;
+      const settings=await globalThis.AutofillStorage.setActiveProfileId(profileSelect.value);
+      selectedId=settings.activeProfileId;
+      profileSelect.value=selectedId;
       showBanner("Active profile updated.", "success");
       bannerTimer = setTimeout(hideBanner, 1800);
     } catch (err) {
+      profileSelect.value=selectedId;
       console.warn(LOG_PREFIX, "Failed to switch profile:", err);
       showBanner("Failed to switch profile.", "error");
+    } finally {
+      setBusy(false);
     }
   });
 
   fillBtn.addEventListener("click", async () => {
     if (!activeTab?.id) return;
     hideBanner();
-    fillBtn.disabled = true;
+    setBusy(true);
+    const couldUndo = !undoBtn.disabled;
+    undoBtn.disabled = true;
     try {
       const res = await callAsync(api.runtime, "sendMessage", {
         action: "BG_FILL_TAB",
@@ -290,14 +311,22 @@ document.addEventListener("DOMContentLoaded", async () => {
       console.warn(LOG_PREFIX, "Fill error:", err);
       showBanner(err?.message || "Autofill failed on this tab.", "error");
     } finally {
-      fillBtn.disabled = false;
+      if (couldUndo) undoBtn.disabled=false;
+      setBusy(false);
     }
   });
 
-  document.getElementById("undoBtn").onclick=async event=>{
-    event.currentTarget.disabled=true;
+  undoBtn.onclick=async ()=>{
+    setBusy(true);
+    undoBtn.disabled=true;
     const res=await callAsync(api.runtime,"sendMessage",{action:"BG_UNDO",tabId:activeTab.id}).catch(()=>null);
-    showBanner(res?.ok?"Restored "+res.restored+", unable to restore "+res.failed:"Undo unavailable.");
+    setBusy(false);
+    if (!res?.ok) {
+      undoBtn.disabled=false;
+      showBanner("Undo unavailable. Please retry.","error");
+      return;
+    }
+    showBanner("Restored "+res.restored+", unable to restore "+res.failed);
     document.getElementById("report").replaceChildren();
     summaryCard.classList.add("hidden");
   };

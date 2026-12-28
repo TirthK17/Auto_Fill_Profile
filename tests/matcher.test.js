@@ -4,6 +4,47 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const matcher = require("../shared/matcher.js");
 
+it("distinguishes authorization from sponsorship on binary form controls", () => {
+  const options = [{text:"Yes"}, {text:"No"}];
+  const questions = ["Are you legally authorized to work?", "Visa sponsorship required?", "Work authorization"];
+  for (const [workAuthorization, expected] of [
+    ["Authorized - No sponsorship needed", ["Yes","No","Yes"]],
+    ["Requires visa sponsorship", ["","Yes",""]],
+    ["Student visa / OPT / CPT", ["","",""]]
+  ]) {
+    const matches = matcher.matchFields(questions.map(ariaLabel => ({ariaLabel, options, type:"select"})), {preferences:{workAuthorization}});
+    assert.deepEqual(matches.map(m => m.value), expected);
+    assert.equal(matcher.findBestOptionMatch(workAuthorization,options),null);
+  }
+});
+
+it("uses grouped autocomplete hints while excluding sensitive fields and third parties", () => {
+  for (const autocomplete of ["section-payment billing cc-name", "section-login one-time-code", "current-password webauthn"]) {
+    assert.ok(matcher.isIgnoredDescriptor({labelText:"Full name",autocomplete}).ignored);
+  }
+  for (const desc of [{labelText:"Reference first name"}, {labelText:"Phone", sectionHeadingText:"Professional references"}]) {
+    assert.ok(matcher.isIgnoredDescriptor(desc).ignored);
+  }
+  const fields = ["section-a shipping given-name","section-a additional-name","section-a home tel-national"].map(autocomplete => ({autocomplete}));
+  const result = matcher.matchFields(fields,{personal:{firstName:"Asha",middleName:"K",phone:"+919876543210"}});
+  assert.deepEqual(result.map(m => m.value),["Asha","K","9876543210"]);
+  assert.equal(matcher.splitPhone("1234567","constructor").countryCode,"");
+});
+
+it("rejects impossible dates and follows explicit date order even with a numeric pattern", () => {
+  for (const date of ["2023-02-29","2025-04-31","00/00/2020","2020-13","0000","not a date"]) {
+    assert.equal(matcher.formatDateForInput(date,{}),"");
+  }
+  assert.equal(matcher.formatDateForInput("2024-02-29",{placeholder:"MM/DD/YYYY",pattern:"[0-9]{2}/[0-9]{2}/[0-9]{4}"}),"02/29/2024");
+  assert.equal(matcher.formatDateForInput("2024-02-29",{placeholder:"YYYYMMDD",maxLength:8}),"20240229");
+});
+
+it("uses the current job and substitutes template values literally", () => {
+  const [match] = matcher.matchFields([{labelText:"Current job title"}], {experience:[{role:"Past"},{role:"Present",current:true}]});
+  assert.equal(match.value,"Present");
+  assert.equal(matcher.applyAnswerPlaceholders("{company} {role}",{company:"$& {role}",role:"Engineer"}),"$& {role} Engineer");
+});
+
 it("prototype names cannot become autocomplete mapping keys",()=>{
   for (const autocomplete of ["constructor","__proto__"]) {
     const [m] = matcher.matchFields([{autocomplete,labelText:"First name"}],{personal:{firstName:"A"}});

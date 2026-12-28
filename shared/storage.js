@@ -7,6 +7,20 @@
 
   const LOG_PREFIX = "[Autofill]";
 
+  // Serialize read-modify-write operations across the popup, options tabs and worker.
+  // Wrap public entry points only, so nested storage calls share the same lock.
+  let pendingWrite = Promise.resolve();
+  function serialized(write) {
+    return (...args) => {
+      const task = () => write(...args);
+      const locks = globalThis.navigator?.locks;
+      if (locks) return locks.request("autofill-storage", task);
+      const result = pendingWrite.then(task);
+      pendingWrite = result.catch(() => {});
+      return result;
+    };
+  }
+
   /**
    * Invoke a browser storage method cleanly across Firefox (Promise-only)
    * and Chromium-family browsers (callback or Promise).
@@ -208,7 +222,7 @@
       role: asString(src.role),
       startDate: asString(src.startDate),
       endDate: asString(src.endDate),
-      current: Boolean(src.current),
+      current: src.current === true || src.current === "true",
       description: asString(src.description)
     };
   }
@@ -297,12 +311,11 @@
 
     return {
       activeProfileId: activeExists ? candidateId : firstId,
-      autoDetectForms: src.autoDetectForms !== undefined ? Boolean(src.autoDetectForms) : true,
+      autoDetectForms: src.autoDetectForms !== undefined ? src.autoDetectForms === true : true,
       highlightFields:
-        src.highlightFields !== undefined ? Boolean(src.highlightFields) : true,
+        src.highlightFields !== undefined ? src.highlightFields === true : true,
       addAnother:src.addAnother===true,
-      overwriteExisting:
-        src.overwriteExisting !== undefined ? Boolean(src.overwriteExisting) : false,
+      overwriteExisting: src.overwriteExisting === true,
       dateFormat: validFormats.has(src.dateFormat) ? src.dateFormat : "YYYY-MM-DD",
       theme: validThemes.has(src.theme) ? src.theme : "system"
     };
@@ -621,6 +634,25 @@
       if(Object.hasOwn(raw,name) && !conforms(raw[name],shape)) errors.push("Invalid data types in "+name);
     }
     if(errors.length) return {valid:false,errors,normalized:null};
+    for (const name of ["profiles","answers","applications"]) {
+      const seen = new Set();
+      for (const item of raw[name] || []) {
+        const id = asString(item.id);
+        if (id && seen.has(id)) {
+          errors.push("Duplicate ID in " + name + ".");
+          break;
+        }
+        if (id) seen.add(id);
+        if (!Object.keys(shapes[name][0]).some(k => k !== "id" && Object.hasOwn(item,k))) {
+          errors.push("Unrecognized record in " + name + ".");
+          break;
+        }
+      }
+    }
+    if (raw.answers?.some(item => !asString(item.question) && !asString(item.answer))) {
+      errors.push("A saved answer must contain a question or answer.");
+    }
+    if (errors.length) return {valid:false,errors,normalized:null};
     const profiles =
       raw.profiles !== undefined ? raw.profiles.map(normalizeProfile) : undefined;
     const answers =
@@ -771,12 +803,12 @@
       mergedProfiles
     );
 
-    await callStorage("set", {
-      profiles: mergedProfiles,
-      settings: mergedSettings,
-      answers: mergedAnswers,
-      applications: mergedApplications
-    });
+    const changes = {};
+    if (incoming.profiles) changes.profiles = mergedProfiles;
+    if (incoming.settings || incoming.profiles) changes.settings = mergedSettings;
+    if (incoming.answers) changes.answers = mergedAnswers;
+    if (incoming.applications) changes.applications = mergedApplications;
+    await callStorage("set", changes);
 
     return {
       profiles: mergedProfiles,
@@ -881,7 +913,8 @@
   }
 
   const exported = {
-    migrateAiConfig, getAiPublicConfig, getAiConfig, saveAiConfig, clearAiConfig,
+    migrateAiConfig: serialized(migrateAiConfig), getAiPublicConfig, getAiConfig,
+    saveAiConfig: serialized(saveAiConfig), clearAiConfig: serialized(clearAiConfig),
     VALID_APP_STATUSES,
     todayLocal,
     generateId,
@@ -896,26 +929,26 @@
     normalizeAnswer,
     normalizeApplication,
     getAllData,
-    initializeDefaults,
+    initializeDefaults: serialized(initializeDefaults),
     getProfiles,
-    saveProfiles,
+    saveProfiles: serialized(saveProfiles),
     getSettings,
-    saveSettings,
+    saveSettings: serialized(saveSettings),
     getActiveProfile,
-    setActiveProfileId,
+    setActiveProfileId: serialized(setActiveProfileId),
     getAnswers,
-    saveAnswers,
+    saveAnswers: serialized(saveAnswers),
     getApplications,
-    saveApplications,
-    addApplication,
-    updateApplicationById,
-    deleteApplicationById,
+    saveApplications: serialized(saveApplications),
+    addApplication: serialized(addApplication),
+    updateApplicationById: serialized(updateApplicationById),
+    deleteApplicationById: serialized(deleteApplicationById),
     isValidEmail,
     isValidPhone,
     isValidHttpUrl,
     validateProfile,
     validateImportPayload,
-    importData,
+    importData: serialized(importData),
     exportAllData,
     exportApplicationsCsv
   };

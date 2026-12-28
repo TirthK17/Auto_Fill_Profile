@@ -58,12 +58,13 @@
       d.ariaLabelledByText, d.placeholder, ...(d.options || []).map(o => o.text)].join(" "));
   }
 
-  const sensitive = [
+  const workStatus = /\b(visas?|immigration|citizen|citizenship|sponsorship|sponsor|authori[sz](?:ed|ation)|right to work|work permit|eligible to work|legally|work eligibility)\b/;
+  const manualOnly = [
     /\b(criminal|crime|crimes|conviction|convictions|convicted|felony|felonies|misdemeanor|arrested|offen[cs]es?|background checks?|sanctions)\b/,
-    /\b(disability|disabilities|disabled|veterans?|military|gender|sex|sexual orientation|race|racial|ethnicity|ethnic|religion|religious|eeo|eeoc|equal opportunity survey|self identification|demographics?|national origin|protected status)\b/,
-    /\b(visas?|immigration|citizen|citizenship|nationality|sponsorship|sponsor|authori[sz](?:ed|ation)|right to work|work permit|eligible to work|legally|work eligibility|legal declaration)\b/,
-    /\b(declare|declaration|certify|attest|attestation|i (confirm|acknowledge|agree|hereby|swear|consent))\b/
+    /\b(disability|disabilities|disabled|veterans?|military|sexual orientation|race|racial|ethnicity|ethnic|religion|religious|eeo|eeoc|equal opportunity survey|self identification|demographics?|national origin|protected status)\b/,
+    /\b(declare|declaration|certify|attest|attestation|signature|i (confirm|acknowledge|agree|hereby|swear|consent))\b/
   ];
+  const sensitive = [...manualOnly, workStatus, /\b(gender|sex|nationality)\b/];
   function review(d) {
     const own = context(d);
     if (sensitive.some(pattern => pattern.test(own))) return true;
@@ -73,7 +74,14 @@
     return !labelText || !matcher.scoreDescriptor({labelText}).key;
   }
   function needsReview(match) {
-    return match.action !== "fill" && !match.desc.hasValue && review(match.desc);
+    if (!review(match.desc)) return false;
+    if (match.action !== "fill") return !match.desc.hasValue;
+    // A matching name or email must never turn an attestation into a profile field.
+    const own = context(match.desc);
+    if (manualOnly.some(pattern => pattern.test(own))) return true;
+    if (match.key === "personal.gender") return !/\b(gender|sex)\b/.test(own);
+    if (match.key === "personal.nationality") return !/\bnationality\b/.test(own);
+    return match.key !== "preferences.workAuthorization" || !workStatus.test(own);
   }
   function blocked(d) {
     return (

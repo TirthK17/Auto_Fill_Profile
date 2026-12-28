@@ -90,9 +90,8 @@
     "emergency phone",
     "emergency number",
     "referee",
-    "reference name",
-    "reference email",
-    "reference phone",
+    "reference",
+    "references",
     "recommender",
     "supervisor name",
     "supervisor email",
@@ -155,7 +154,7 @@
 
   const AUTOCOMPLETE_MAP = {
     "given-name": "personal.firstName",
-    "additional-name": null,
+    "additional-name": "personal.middleName",
     "family-name": "personal.lastName",
     name: "personal.fullName",
     email: "personal.email",
@@ -951,6 +950,7 @@
         ["work authorization", 60],
         ["work authorisation", 60],
         ["authorized to work", 60],
+        ["authorised to work", 60],
         ["legally authorized", 60],
         ["eligible to work", 58],
         ["right to work", 58],
@@ -1105,19 +1105,18 @@
     return null;
   }
 
+  function autocompleteTokens(desc) {
+    return String(desc?.autocomplete || "").toLowerCase().trim().split(/\s+/);
+  }
+
   function isIgnoredDescriptor(desc) {
     const type = String(desc?.type || "").toLowerCase();
     if (["password", "hidden", "submit", "button", "reset", "image", "file"].includes(type)) {
       return { ignored: true, reason: type === "file" ? "file_input" : "excluded_type" };
     }
 
-    const ac = String(desc?.autocomplete || "").toLowerCase().trim();
-    if (
-      ac === "new-password" ||
-      ac === "current-password" ||
-      ac === "one-time-code" ||
-      ac.startsWith("cc-")
-    ) {
+    if (autocompleteTokens(desc).some(token =>
+      /^(?:new-password|current-password|one-time-code|webauthn)$|^cc-/.test(token))) {
       return { ignored: true, reason: "sensitive_autocomplete" };
     }
 
@@ -1141,8 +1140,9 @@
       }
     }
 
+    const section = normalizeText(desc?.sectionHeadingText);
     for (const pattern of NON_APPLICANT_PATTERNS) {
-      if (hasPhrase(combined, pattern)) {
+      if (hasPhrase(combined, pattern) || hasPhrase(" " + section + " ", pattern)) {
         return { ignored: true, reason: "non_applicant_field" };
       }
     }
@@ -1216,7 +1216,7 @@
   function scoreDescriptor(desc) {
     const explicit=normalizeText([desc.labelText,desc.ariaLabel,desc.ariaLabelledByText,desc.placeholder].join(" "));
     if (/\b(preferred name|nickname|known as|name you go by|chosen name)\b/.test(explicit)) return {key:"personal.preferredName",score:90,confidence:"high"};
-    const ac = String(desc?.autocomplete || "").toLowerCase().trim();
+    const ac = autocompleteTokens(desc).at(-1);
     if (ac && ac !== "off" && ac !== "on" && Object.hasOwn(AUTOCOMPLETE_MAP, ac)) {
       const mapped = AUTOCOMPLETE_MAP[ac];
       if (!mapped) {
@@ -1412,6 +1412,15 @@
   }
 
   function parseDateParts(rawDate) {
+    const parts = readDateParts(rawDate);
+    if (!parts || Number(parts.year) === 0) return null;
+    if (!parts.month) return parts;
+    const iso = [parts.year, parts.month, parts.day].join("-");
+    const date = new Date(iso + "T00:00:00Z");
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === iso ? parts : null;
+  }
+
+  function readDateParts(rawDate) {
     const val = String(rawDate || "").trim();
     if (!val) return null;
 
@@ -1450,11 +1459,11 @@
     return null;
   }
 
-  function formatDateForInput(rawDate, desc, dateFormat = "YYYY-MM-DD") {
+  function formatDateForInput(rawDate, desc = {}, dateFormat = "YYYY-MM-DD") {
     const val = String(rawDate || "").trim();
     if (!val) return "";
     const parts = parseDateParts(val);
-    if (!parts) return val;
+    if (!parts) return "";
 
     const inputType = String(desc?.type || "").toLowerCase();
     const placeholder = [desc.placeholder,desc.hint,desc.pattern].join(" ").trim().toLowerCase();
@@ -1479,19 +1488,13 @@
       return parts.month ? `${parts.month}/${parts.year}` : parts.year;
     }
 
+    const format = placeholder.match(/(?:dd[/-]?mm[/-]?yyyy|mm[/-]?dd[/-]?yyyy|yyyy[/-]?mm[/-]?dd)/)?.[0];
+    if (format) {
+      const formatted = format.replace("yyyy",parts.year).replace("mm",parts.month).replace("dd",parts.day);
+      return desc.maxLength === 8 ? formatted.replace(/[/-]/g,"") : formatted;
+    }
     if(desc.maxLength===8 || /\{8\}/.test(desc.pattern)) return parts.day+parts.month+parts.year;
     if (/\{2\}[-/]\S+\{2\}[-/]\S+\{4\}/.test(desc.pattern)) return [parts.day,parts.month,parts.year].join(desc.pattern.includes("/")?"/":"-");
-    if (placeholder.includes("dd/mm/yyyy") || placeholder.includes("dd-mm-yyyy")) {
-      const sep = placeholder.includes("-") ? "-" : "/";
-      return `${parts.day}${sep}${parts.month}${sep}${parts.year}`;
-    }
-    if (placeholder.includes("mm/dd/yyyy") || placeholder.includes("mm-dd-yyyy")) {
-      const sep = placeholder.includes("-") ? "-" : "/";
-      return `${parts.month}${sep}${parts.day}${sep}${parts.year}`;
-    }
-    if (placeholder.includes("yyyy-mm-dd")) {
-      return `${parts.year}-${parts.month}-${parts.day}`;
-    }
     if (placeholder.includes("mm/yyyy")) {
       return `${parts.month}/${parts.year}`;
     }
@@ -1510,7 +1513,7 @@
     if (!raw) return { countryCode: "", national: "" };
 
     const countryNorm = normalizeText(countryName);
-    const inferredCode = COUNTRY_DIAL_CODES[countryNorm] || "";
+    const inferredCode = Object.hasOwn(COUNTRY_DIAL_CODES,countryNorm) ? COUNTRY_DIAL_CODES[countryNorm] : "";
     const inferredDigits = inferredCode.replace(/^\+/, "");
 
     // Normalize leading international "00" prefix into "+"
@@ -1572,7 +1575,7 @@
       return {
         firstName: first || (full ? full.split(/\s+/)[0] : ""),
         lastName: last || (full && full.includes(" ") ? full.split(/\s+/).slice(1).join(" ") : ""),
-        fullName: full || [first, last].filter(Boolean).join(" ")
+        fullName: full || [first, String(personal?.middleName || "").trim(), last].filter(Boolean).join(" ")
       };
     }
 
@@ -1597,6 +1600,30 @@
       if (domains[key] && !domains[key].some(d=>url.hostname===d||url.hostname.endsWith("."+d))) return "";
       return "https://"+raw.trim().replace(/^https?:\/\//i,"");
     } catch {return "";}
+  }
+
+  function workAuthorizationAnswer(value, desc) {
+    const label = normalizeText([desc.labelText, desc.ariaLabel, desc.ariaLabelledByText].join(" "));
+    const prompt = label || normalizeText([desc.name, desc.id, desc.parentText, desc.placeholder].join(" "));
+    const status = normalizeText(value);
+    const sponsorship = /\bsponsorship\b/.test(prompt);
+    const authorization = /\b(authori[sz](ed|ation)|eligible to work|right to work|work permit)\b/.test(prompt);
+    const binary = desc.type === "checkbox" || desc.options?.some(o => /^(yes|no)\b/i.test(o.text));
+    const authorized = ["authorized no sponsorship needed", "authorized", "authorised", "yes"].includes(status);
+    // A visa category alone says nothing about future sponsorship or current eligibility.
+    if (sponsorship && !authorization) {
+      if (/\b(no|not|without|never)\b/.test(prompt)) return "";
+      if (authorized || status === "no sponsorship needed") return "No";
+      if (/^requires? (visa )?sponsorship$/.test(status)) return "Yes";
+      return "";
+    }
+    if (binary || /\b(are you|can you|do you|is the applicant)\b/.test(prompt)) {
+      if (sponsorship || /\b(no|not|without|never)\b/.test(prompt)) return "";
+      if (authorized) return "Yes";
+      if (["no","not authorized","not authorised"].includes(status)) return "No";
+      return "";
+    }
+    return value;
   }
 
   function resolveValueForMatch(key, sectionIndex, profile, desc, contextFlags, settings) {
@@ -1643,7 +1670,8 @@
       const placeholder = String(desc?.placeholder || "");
       const maxLen = Number(desc?.maxLength || 0);
       const wantsLocalOnly =
-        contextFlags?.hasPhoneCountryCodeField || /\{10\}/.test(desc.pattern) || /\+\d{1,3}\s*$/.test(desc.siblingText) ||
+        contextFlags?.hasPhoneCountryCodeField || autocompleteTokens(desc).at(-1)==="tel-national" ||
+        /\{10\}/.test(desc.pattern) || /\+\d{1,3}\s*$/.test(desc.siblingText) ||
         (maxLen > 0 && maxLen <= 11) ||
         (/^\(?\d{3}\)?[\s-]?\d{3}/.test(placeholder) && !placeholder.includes("+")) ||
         normalizeText(desc?.placeholder).includes("10 digit");
@@ -1658,7 +1686,7 @@
     }
     if (key === "personal.dobDay") {
       const parts = parseDateParts(personal.dob);
-      return parts ? String(Number(parts.day)) : "";
+      return parts?.day ? String(Number(parts.day)) : "";
     }
     if (key === "personal.dobMonth") {
       const parts = parseDateParts(personal.dob);
@@ -1683,21 +1711,9 @@
     }
     if (key.startsWith("preferences.")) {
       const prefKey = key.slice("preferences.".length);
-      let val = prefs[prefKey] || "";
+      const val = prefs[prefKey] || "";
       if (prefKey === "workAuthorization" && val) {
-        const promptNorm = ` ${normalizeText(
-          [desc?.labelText, desc?.ariaLabel, desc?.parentText].join(" ")
-        )} `;
-        // Flip polarity if the form specifically asks "Do you require visa sponsorship?"
-        if (/\b(require|need|requiring|needing)\b.{0,24}\bsponsorship\b/.test(promptNorm)) {
-          const valNorm = normalizeText(val);
-          if (valNorm.includes("no sponsorship") || valNorm === "yes" || (/^authorized\b/.test(valNorm) && !/require|need sponsorship/.test(valNorm))) {
-            return "No";
-          }
-          if (valNorm.includes("require") || valNorm.includes("need sponsorship")) {
-            return "Yes";
-          }
-        }
+        return workAuthorizationAnswer(val, desc);
       }
       return val;
     }
@@ -1844,8 +1860,8 @@
         }
       }
 
-      if (group==="experience" && /current (company|role|title|employer)/i.test([item.desc.labelText,item.desc.ariaLabel].join(" "))) {
-        sectionIndex=profile.experience?.findIndex(x=>x.current)??-1;
+      if (group==="experience" && /\bcurrent (?:job )?(company|role|title|employer)\b/.test(normalizeText([item.desc.labelText,item.desc.ariaLabel,item.desc.ariaLabelledByText,item.desc.name].join(" ")))) {
+        sectionIndex=profile?.experience?.findIndex(x=>x.current)??-1;
       }
       let value = resolveValueForMatch(
         item.key,
@@ -1868,7 +1884,7 @@
           item.reason="Shortened to a whole word";
         }
       }
-      if(d.skillGroup) value=profile.skills?.some(x=>x.toLowerCase()===(d.labelText||d.ariaLabel).trim().toLowerCase())?true:"";
+      if(d.skillGroup) value=profile?.skills?.some(x=>x.toLowerCase()===(d.labelText||d.ariaLabel||"").trim().toLowerCase())?true:"";
       if(value && ["personal.dobMonth","education.gradMonth"].includes(item.key) && d.options){
         const month=new Date(2000,+value-1,1).toLocaleString("en",{month:"long"});
         value=d.options.find(o=>[month,month.slice(0,3),String(+value),value].includes(o.text))?.text||value;
@@ -1946,6 +1962,9 @@
 
       // Check for negation before trusting an option's machine-readable value.
       const optTextNorm = normalizeText(optTextRaw);
+      // A word inside a long status is not a yes/no answer.
+      if (/^(yes|no)$/.test(optTextNorm) &&
+          targetSynonyms !== SYNONYM_LOOKUP.get(optTextNorm)) continue;
       if (targetSynonyms === SYNONYM_LOOKUP.get("yes") &&
           /\b(no|not|never|unwilling|unauthorized)\b/.test(optTextNorm) &&
           !/^yes\b/.test(optTextNorm)) continue;
@@ -2131,9 +2150,8 @@
     const text = String(template || "");
     const company = String(context.company || "").trim();
     const role = String(context.role || "").trim();
-    return text
-      .replace(/\{company\}/gi, company || "{company}")
-      .replace(/\{role\}/gi, role || "{role}");
+    return text.replace(/\{(company|role)\}/gi, (token, name) =>
+      (name.toLowerCase() === "company" ? company : role) || token);
   }
 
   const exported = {

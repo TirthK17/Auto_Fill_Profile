@@ -278,6 +278,31 @@ async function setupOptionsTestEnv(seed = {}, options = {}) {
   };
 }
 
+it("failed profile, answer and tracker writes keep the original records visible", async () => {
+  const env = await setupOptionsTestEnv({
+    profiles:[{id:"one",personal:{firstName:"First"}},{id:"two"}],settings:{activeProfileId:"one"},
+    answers:[{id:"a",question:"Why?",answer:"Because"}],
+    applications:[{id:"b",company:"Example",role:"Engineer",status:"Applied"}]
+  });
+  const get = id => env.elementsById.get(id);
+  env.ctx.chrome.storage.local.set = () => { throw Error("Storage unavailable"); };
+  for (const id of ["delProfileBtn","newProfileBtn","dupProfileBtn"]) {
+    await get(id).dispatchEvent("click");
+    assert.equal(get("profilePicker").children.length,2);
+    assert.equal(get("pFirstName").value,"First");
+    assert.equal(get("profileForm").inert,false);
+    assert.match(get("saveIndicator").textContent,/Could not/);
+  }
+  await get("answersList").children[0].children[2].children[1].dispatchEvent("click");
+  await get("answerSearch").dispatchEvent("input");
+  assert.equal(get("answersList").querySelector("input").value,"Why?");
+  const status = get("trackerTableBody").children[0].children[3].children[0];
+  status.value = "Offer";
+  await status.dispatchEvent("change");
+  assert.equal(status.value,"Applied");
+  assert.match(get("saveIndicator").textContent,/Could not/);
+});
+
 it("cancelling deletion preserves a profile, answer and application", async () => {
   const env = await setupOptionsTestEnv({
     profiles:[{id:"one"},{id:"two"}],settings:{activeProfileId:"one"},

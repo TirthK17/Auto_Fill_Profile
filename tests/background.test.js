@@ -135,6 +135,11 @@ it("counts logical calls across retries, prunes old fills, and separates repeate
   for (let i=0;i<2;i++) assert.ok((await send({...request,fields:[{id:"unknown",label:"Q"+i}]})).ok);
   assert.match((await send({...request,fields:[{id:"more",label:"More"}]})).error,/Fill request limit/);
   assert.equal(db.aiUsage.count,4);
+  const otherJob = {...request,requestId:"another",job:{url:"https://example.org/another-job"}};
+  assert.ok((await send(otherJob)).ok);
+  assert.equal(db.aiUsage.count,5,"a different application needs a fresh mapping");
+  assert.ok((await send(otherJob)).ok);
+  assert.equal(db.aiUsage.count,5,"the same application can use the cache");
 });
 
 it("distinguishes disabled automatic drafting from missing job context",async()=>{
@@ -279,6 +284,23 @@ describe("Task 4: background fillAllFrames summary aggregation", () => {
   });
 });
 
+it("reopening the popup keeps the resume link and deduplicates missed labels across frames", async () => {
+  const bg=loadBackgroundWithMock({
+    executeScriptImpl:(_,cb)=>cb([{frameId:0,result:true},{frameId:1,result:true}]),
+    sendMessageImpl:(_,msg,opts,cb)=>{
+      const summary={ok:true,filled:1,missed:1,missedLabels:["Required"],fileInputCount:opts.frameId,
+        resumeUrl:opts.frameId ? "https://example.org/cv" : ""};
+      cb(msg.action==="CS_GET_PAGE_CONTEXT" ? {fieldCount:2,lastSummary:summary} : summary);
+    }
+  });
+  const original=await bg.dispatchRuntimeMessage({action:"BG_FILL_TAB",tabId:1});
+  const context=await bg.dispatchRuntimeMessage({action:"BG_GET_PAGE_CONTEXT",tabId:1});
+  assert.equal(context.fieldCount,4);
+  assert.deepEqual(context.lastSummary,original);
+  assert.equal(context.lastSummary.resumeUrl,"https://example.org/cv");
+  assert.equal(context.lastSummary.missedLabels.length,1);
+});
+
 it("reports a failed frame when clearing highlights", async () => {
   const bg = loadBackgroundWithMock({
     executeScriptImpl: (_, cb) => cb([{ frameId: 0, result: true }, { frameId: 1, result: true }]),
@@ -286,6 +308,14 @@ it("reports a failed frame when clearing highlights", async () => {
   });
   const response = await bg.dispatchRuntimeMessage({ action: "BG_CLEAR_HIGHLIGHTS", tabId: 1 });
   assert.equal(response.ok, false);
+});
+
+it("reports failure when no frame can undo",async()=>{
+  const bg=loadBackgroundWithMock({
+    executeScriptImpl:(_,cb)=>cb([{frameId:0,result:true}]),
+    sendMessageImpl:(_,msg,opts,cb)=>cb({ok:false})
+  });
+  assert.equal((await bg.dispatchRuntimeMessage({action:"BG_UNDO",tabId:1})).ok,false);
 });
 
 it("refuses unsolicited content profile and answer reads",async()=>{

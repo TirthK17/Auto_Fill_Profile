@@ -7,14 +7,14 @@ This Manifest V3 extension stores application details in your browser and fills 
 ## Features
 
 - **Multi-Profile Editor**: Manage separate profiles (e.g., *Internship*, *Full-time*) with personal details, schooling (10th/12th %), repeatable Education, Experience, and Projects sections, Skills chips, Links, and Job Preferences. Auto-saves locally with inline email, phone, and URL validation.
-- **Profile dropdowns** cover gender, work authorization, country, notice period and discovery source. Choose Other to enter a custom value. Existing custom entries remain editable. Local matching uses your saved gender and work authorization, including the reversed yes/no answer for questions about needing sponsorship.
+- **Profile dropdowns** cover gender, work authorization, country, notice period and discovery source. Choose Other to enter a custom value. For “Authorized - No sponsorship needed,” a direct work authorization question gets Yes and a sponsorship requirement question gets No. Review ambiguous questions and visa categories manually.
 - **One-Click Multi-Frame Fill**: Trigger from the popup (**Fill this page**), keyboard shortcut (`Ctrl+Shift+F`, including Control on macOS), or right-click menu (**Fill form with my details**). Fills all accessible frames including same-origin `about:blank` iframes and open Shadow DOM fields.
 - **Controlled inputs** use native setters and dispatch input and change events. Tests use hand-written fixtures that imitate common application forms. Individual sites can reject changes or replace controls.
 - **Smart Highlighting & Summary**: Green outline = high-confidence fill, Yellow = unsure match, Red = missed or needs review. Auto-clears after 8 seconds, on field click, or via **Clear highlights**.
 - **Single-Field Context Submenu**: Right-click any input → **Fill this field with...** (Email, Phone, Full Name, First Name, Last Name, LinkedIn, GitHub).
 - **Saved Answers Picker**: Run Fill, then focus open-ended question textareas to insert reusable answers with `{company}` and `{role}` placeholders auto-detected from the page title.
 - **Application Tracker**: Log applications directly from the popup or manage them in Options with search, status filters, sorting, and CSV export.
-- **Backup & Restore**: Export/import all profiles, settings, answers, and applications as validated JSON with **Merge** or **Replace** options.
+- **Backup & Restore** supports **Merge** and **Replace** for profiles, settings, saved answers and applications. The importer rejects duplicate IDs within a section and leaves omitted sections untouched. Replacing profiles can also update the active profile setting.
 - **Safety checks** exclude Submit, Apply, Continue and Next controls. The extension does not submit forms. It filters passwords, OTPs, credit cards, CAPTCHAs, consent checkboxes, non-applicant fields (e.g. Father's Name), and hidden/off-screen honeypots.
 
 ---
@@ -170,6 +170,8 @@ For a live schema check, set `GEMINI_API_KEY` in the process environment and opt
 ---
 
 ## Known Limitations
+
+- **Multi-select menus** are left for manual entry to preserve existing selections. The extension also skips read-only controls and unavailable options.
 
 - **Custom dropdowns** that load choices only after opening are reported as **AI skipped (options not visible)**. Choose manually. AI only selects from options visible during the scan.
 

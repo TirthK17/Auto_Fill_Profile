@@ -29,6 +29,7 @@
 
   const highlightedMap = new Map(); // element -> { outline, outlineOffset, boxShadow, cleanup }
   let highlightTimerId = null;
+  let highlightsEnabled = true;
   let dynamicObserver = null;
   let dynamicObserverTimerId = null;
   let lastContextTarget = null;
@@ -155,7 +156,7 @@
         const label = findAssociatedLabelElement(el);
         return Boolean(label && label.control === el && isElementVisible(label) && !unsafeClick(label));
       }
-      if (rect.right < -200 || rect.left <= -5000) return false;
+      if (rect.right + window.scrollX <= 0 || rect.bottom + window.scrollY <= 0) return false;
 
       if (
         (ownStyle.position === "absolute" || ownStyle.position === "fixed") &&
@@ -346,11 +347,24 @@
     const optText = (opt?.text || "").trim().toLowerCase();
     if (
       idx <= 0 &&
-      /^(select|choose|please select|--+|none|pick one)/.test(optText)
+      /^(select\b|choose\b|please select\b|--+|none selected\b|pick one\b)/.test(optText)
     ) {
       return true;
     }
     return false;
+  }
+
+  function isLocked(el) {
+    return el.matches(":disabled, [readonly]") ||
+      Boolean(el.closest('[aria-disabled="true"], [aria-readonly="true"]'));
+  }
+
+  function selectOptions(el) {
+    return Array.from(el.options, o => ({
+      value: o.value,
+      text: o.label,
+      disabled: o.matches(":disabled") || Boolean(o.closest("[hidden]"))
+    }));
   }
 
   function isRequiredControl(el, labelText, parentText) {
@@ -375,22 +389,23 @@
   /**
    * Collect fillable field descriptors and file input counters from the document + open Shadow DOMs.
    */
-  function scanPageFields() {
-    if (!document.documentElement) {
+  function scanPageFields(observer = null) {
+    if (!document.documentElement || (window.frameElement && !isElementVisible(window.frameElement))) {
       return { entries: [], fileInputs: [] };
     }
 
     const allNodes = collectElementsDeep(document);
-    const seenRadioGroups = new Set();
     const seenElements = new WeakSet();
     const entries = [];
     const fileInputs = [];
     let skippedHidden = 0;
 
     for (const el of allNodes) {
+      if (observer && el.shadowRoot) observer.observe(el.shadowRoot, observationOptions);
       if (seenElements.has(el)) continue;
       const tag = el.tagName?.toLowerCase() || "";
       const role = (el.getAttribute?.("role") || "").toLowerCase();
+      if ((["input","textarea","select"].includes(tag) || role || el.isContentEditable) && isLocked(el)) continue;
 
       // Detect file inputs separately (never auto-fill, just inform user)
       if (tag === "input" && (el.type || "").toLowerCase() === "file") {
@@ -410,23 +425,14 @@
         }
         const root = getRootNodeSafe(el);
         const groupName = el.name || el.id || `anon_${entries.length}`;
-        const formKey = el.form ? el.form : root;
-        // Build unique per-root key using WeakMap or index fallback
-        const radiosInGroup = Array.from(
-          (formKey.querySelectorAll ? formKey : document).querySelectorAll(
-            `input[type="radio"][name="${
-              typeof CSS !== "undefined" && CSS.escape
-                ? CSS.escape(groupName)
-                : groupName.replace(/([^\w-])/g, "\\$1")
-            }"]`
-          )
-        );
-        const targetRadios = radiosInGroup.length > 0 ? radiosInGroup : [el];
+        // Form ownership also covers controls outside the form with a form attribute.
+        const targetRadios = el.name
+          ? Array.from(root.querySelectorAll('input[type="radio"][name="' + CSS.escape(el.name) + '"]'))
+            .filter(r => r.form === el.form)
+          : [el];
         targetRadios.forEach((r) => seenElements.add(r));
 
-        const uniqueMarker = targetRadios[0];
-        if (seenRadioGroups.has(uniqueMarker)) continue;
-        seenRadioGroups.add(uniqueMarker);
+        const uniqueMarker = el;
 
         const group = uniqueMarker.closest(".field, .form-group, [role='radiogroup'], fieldset");
         const prompt = group?.querySelector(":scope > legend, :scope > label:not(:has(input))");
@@ -437,7 +443,7 @@
           el: r,
           value: r.value || "",
           text: getLabelText(r) || r.getAttribute("aria-label") || r.value || "",
-          disabled: Boolean(r.disabled)
+          disabled: isLocked(r) || !isElementVisible(r,true)
         }));
 
         entries.push({
@@ -530,7 +536,7 @@
           seenElements.add(el);
           continue;
         }
-        if (el.disabled || el.readOnly) {
+        if (el.disabled || el.readOnly || (tag === "select" && el.multiple)) {
           seenElements.add(el);
           continue;
         }
@@ -554,14 +560,7 @@
             ? Boolean(el.checked)
             : Boolean((el.value || "").trim());
 
-        const options =
-          tag === "select"
-            ? Array.from(el.options).map((o) => ({
-                value: o.value,
-                text: o.text,
-                disabled: o.disabled || o.hidden || o.matches(":disabled")
-              }))
-            : undefined;
+        const options = tag === "select" ? selectOptions(el) : undefined;
 
         entries.push({
           kind: isCustomCombobox ? "custom-combobox" : tag === "select" ? "select" : "native",
@@ -653,7 +652,7 @@
       }
 
       // [contenteditable] or [role="textbox"]
-      if (el.isContentEditable || role === "textbox") {
+      if (el.isContentEditable && !el.parentElement?.isContentEditable) {
         if (el === document.body || el === document.documentElement) continue;
         if (el.querySelector && el.querySelector("input, textarea, select")) continue;
         if (!isElementVisible(el, false)) {
@@ -780,7 +779,8 @@
 
   function constraintError(el,value) {
     if(el.maxLength>=0 && String(value).length>el.maxLength) return "Exceeds maximum length";
-    if(["date","month","number"].includes(el.type)){
+    if(el.minLength>0 && String(value).length<el.minLength) return "Below minimum length";
+    if(el.tagName==="INPUT" && (el.pattern || ["email","url","date","month","number"].includes(el.type))){
       const probe=el.cloneNode(false);
       probe.value=value;
       if(!probe.value || !probe.validity.valid) return "Invalid format or outside min, max or step";
@@ -789,31 +789,32 @@
   }
 
   function fillNativeTextOrTextarea(el, value) {
-    if(value!=="" && constraintError(el,value)) return false;
+    if(isLocked(el) || (value!=="" && constraintError(el,value))) return false;
     const strVal = String(value);
+    const type = el.type;
     focusForFill(el);
+    if (el.type !== type || isLocked(el) || !isElementVisible(el) || ignored(buildQuickDescriptorForElement(el))) return false;
     setNativeValue(el, strVal);
     dispatchKeyAndInputEvents(el, strVal);
     // Native controls can reject an incompatible value, such as an invalid date.
-    return el.value !== "";
+    return el.value === strVal;
   }
 
   function fillSelectElement(el, value, index = null) {
-    const options = Array.from(el.options).map((o) => ({
-      value: o.value,
-      text: o.text,
-      disabled: o.disabled
-    }));
+    if (isLocked(el) || el.multiple) return false;
+    const options = selectOptions(el);
     const best = index === null ? globalThis.AutofillMatcher.findBestOptionMatch(value, options) : {index};
-    if (!best) return false;
+    if (!best || !options[best.index] || options[best.index].disabled) return false;
 
+    const choice = el.options[best.index];
     focusForFill(el);
+    if (isLocked(el) || choice !== el.options[best.index] || choice.matches(":disabled") || choice.closest("[hidden]")) return false;
     // Setting value again would select the first duplicate, not the matched label.
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"selectedIndex").set.call(el,best.index);
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     blurAfterFill(el);
-    return true;
+    return el.options[el.selectedIndex] === choice;
   }
 
   function fillRadioGroup(entry, value, index = null) {
@@ -824,22 +825,17 @@
     if (!best || !best.option?.el) return false;
 
     const target = best.option.el;
-    if (!isElementVisible(target, true) || unsafeClick(target)) return false;
+    if (best.option.disabled || isLocked(target) || !isElementVisible(target, true) || unsafeClick(target)) return false;
     try {
       if (entry.kind === "aria-radiogroup") {
         target.click();
-        return true;
+        return target.getAttribute("aria-checked") === "true";
       }
       const assocLabel = findAssociatedLabelElement(target);
       if (assocLabel && !unsafeClick(assocLabel) && !isElementVisible(target, false)) {
         assocLabel.click();
       } else {
         target.click();
-      }
-      if (!target.checked) {
-        target.checked = true;
-        target.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-        target.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
       }
       return Boolean(target.checked);
     } catch (err) {
@@ -861,7 +857,7 @@
   }
 
   function fillCheckboxElement(el, value) {
-    if (!isElementVisible(el,true) || unsafeClick(el)) return false;
+    if (isLocked(el) || !isElementVisible(el,true) || unsafeClick(el)) return false;
     const desired = parseBooleanChoice(value);
     if (desired === null) return false;
     if (Boolean(el.checked) !== desired) {
@@ -871,13 +867,8 @@
       } else {
         el.click();
       }
-      if (Boolean(el.checked) !== desired) {
-        el.checked = desired;
-        el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-      }
     }
-    return true;
+    return Boolean(el.checked) === desired;
   }
 
   function collectVisibleDropdownOptions(triggerEl) {
@@ -947,7 +938,7 @@
       [el.getAttribute("aria-label"),el.textContent].some(t=>/^(submit|next|continue|apply)\b/i.test((t||"").trim()));
   }
 
-  async function fillCustomCombobox(entry, value, discovery=false) {
+  async function fillCustomCombobox(entry, value, discovery=false, requestId=lastHandledRequestId) {
     if (unsafeClick(entry.el)) return false;
     const trigger = entry.el;
     try {
@@ -963,12 +954,13 @@
           : trigger.querySelector?.("input"));
 
       if (inputEl) {
-        if (!isElementVisible(inputEl) || ignored(buildQuickDescriptorForElement(inputEl)) || constraintError(inputEl,value)) return false;
+        if (isLocked(inputEl) || !isElementVisible(inputEl) || ignored(buildQuickDescriptorForElement(inputEl)) || constraintError(inputEl,value)) return false;
         setNativeValue(inputEl, String(value));
         inputEl.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       }
 
       const options = await waitForDropdownOptions(trigger, 1500);
+      if (requestId !== lastHandledRequestId || !safeEntry(entry) || (inputEl && inputEl.value !== String(value))) return false;
       const exact=inputEl && options.find(o=>!o.disabled && o.text.toLowerCase()===String(value).toLowerCase());
       let best=inputEl && !discovery ? exact && {option:exact} : globalThis.AutofillMatcher.findBestOptionMatch(value, options);
       if (discovery && (!best || /^other\s*[:\-]/i.test(value))) {
@@ -1020,7 +1012,7 @@
   }
 
   function highlightElement(el, status) {
-    if (!el || !el.style || !HIGHLIGHT_STYLES[status]) return;
+    if (!highlightsEnabled || !el || !el.style || !HIGHLIGHT_STYLES[status]) return;
     if (!highlightedMap.has(el)) {
       const saved = {
         outline: el.style.outline || "",
@@ -1056,6 +1048,7 @@
     el.style.setProperty("outline-offset", "1px", "important");
     el.style.setProperty("box-shadow", themeStyle.shadow, "important");
     el.setAttribute("data-autofill-highlight", status);
+    scheduleHighlightAutoClear();
   }
 
   function scheduleHighlightAutoClear() {
@@ -1090,6 +1083,8 @@
 
   function safeEntry(entry) {
     const {el,descriptor:d} = entry;
+    if (isLocked(el) || (entry.innerInput && isLocked(entry.innerInput))) return false;
+    if (entry.kind === "contenteditable" && !el.isContentEditable) return false;
     if (el.matches("input,textarea,select") && (el.disabled || el.readOnly || (el.tagName === "INPUT" && el.type !== d.type))) return false;
     return !ignored(d) && (!el.matches("input,select,textarea") || !ignored(buildQuickDescriptorForElement(el))) && isElementVisible(el, true) &&
       !el.closest('[aria-hidden="true"],[inert]') && !el.matches('button[type=submit],button:not([type]),input[type=submit]') &&
@@ -1100,8 +1095,7 @@
     if(entry && overwrite) entry={...entry,descriptor:{...entry.descriptor,hasValue:false}};
     if (!entry || !safeEntry(entry) || ai.blocked(entry.descriptor)) return;
     const d = {...entry.descriptor,kind:entry.kind,id};
-    if (!overwrite && entry.el.matches("input,textarea") && entry.el.type !== "checkbox" && entry.el.value) return;
-    if (!overwrite && entry.el.matches("select") && !isSelectUnfilled(entry.el)) return;
+    if (!overwrite && hasCurrentValue(entry)) return;
     if (entry.kind === "custom-combobox") {
       const el = entry.el;
       d.options = collectVisibleDropdownOptions(el);
@@ -1117,6 +1111,7 @@
   }
 
   function markAi(el) {
+    if (!highlightsEnabled) return;
     el.dataset.autofillSource = "ai";
     highlightElement(el,"unsure");
   }
@@ -1163,7 +1158,7 @@
   }
 
   function questionFor(entry) {
-    if (!entry || !safeEntry(entry) || ai.blocked(entry.descriptor) || entry.el.value ||
+    if (!entry || !safeEntry(entry) || ai.blocked(entry.descriptor) || hasCurrentValue(entry) ||
         !globalThis.AutofillMatcher.isOpenQuestionDescriptor(entry.descriptor)) return null;
     const d = entry.descriptor;
     const label = (d.labelText || d.ariaLabel || d.ariaLabelledByText || d.placeholder || d.parentText).slice(0,800);
@@ -1175,6 +1170,16 @@
       q[key] = Math.min(q[key] ?? Infinity, Number(m[1]));
     }
     return q;
+  }
+
+  function hasCurrentValue(entry) {
+    const el = entry.innerInput || entry.el;
+    if (entry.radioElements) return entry.radioElements.some(r => r.checked || r.getAttribute("aria-checked") === "true");
+    if (el.type === "checkbox") return el.checked;
+    if (el.tagName === "SELECT") return !isSelectUnfilled(el);
+    if (el.matches("input,textarea")) return Boolean(el.value.trim());
+    if (entry.kind === "contenteditable") return Boolean(el.textContent.trim());
+    return entry.descriptor.hasValue;
   }
 
   function currentQuestion(el) {
@@ -1205,7 +1210,7 @@
           el.selectedIndex=before;
           dispatchKeyAndInputEvents(el,"");
         } else if (el.matches("input,textarea")) fillNativeTextOrTextarea(el,before);
-        else if (entry.kind==="contenteditable") insertTextIntoTarget(el,before);
+        else if (entry.kind==="contenteditable") insertTextIntoTarget(el,before,false);
         else if (entry.descriptor.hasValue) await fillCustomCombobox(entry,before);
         return read()===before;
       });
@@ -1233,17 +1238,12 @@
 
   async function fillMatchedEntries(entries, profile, settings, processedSet, run) {
     const {config,requestId} = run;
-    let leftForYou=0;
-    let aiAssisted = 0;
-    let skippedSafety = 0;
+    const firstRow = run.report.length;
     let aiSkippedOptions = 0;
-    const descriptors = entries.map((e) => e.descriptor);
-    const matches = globalThis.AutofillMatcher.matchFields(descriptors, profile, settings);
-
-    let filled = 0;
-    let unsure = 0;
-    let missed = 0;
-    const missedLabels = [];
+    // Resolve repeat indices against the full form, but process each control only once.
+    const allMatches = globalThis.AutofillMatcher.matchFields(entries.map(e => e.descriptor), profile, settings);
+    const matches = allMatches.filter((_, i) => !processedSet.has(entries[i].el));
+    entries = entries.filter(e => !processedSet.has(e.el));
 
     for (let i = 0; i < matches.length; i += 1) {
       const m = matches[i];
@@ -1252,54 +1252,47 @@
       if (run.requestId!==lastHandledRequestId) break;
       if (processedSet && processedSet.has(entry.el)) continue;
 
-      const row={label:getFriendlyMissedLabel(entry.descriptor),kind:entry.kind==="native"?entry.descriptor.type:entry.kind,key:m.key||"",action:"left-for-you",reason:"No confident match"};
+      const row={label:getFriendlyMissedLabel(entry.descriptor),kind:entry.kind==="native"?entry.descriptor.type:entry.kind,key:m.key||"",action:"unmatched",reason:"No confident match"};
       run.report.push(row);
       run.rows.set(entry.el,row);
       if (m.ignoreReason==="consent_checkbox" || ai.needsReview(m) || (entry.descriptor.type==="checkbox" && /consent|agree|terms/i.test(entry.descriptor.labelText))) {
-        row.reason="Personal decision";
-        leftForYou++;
+        Object.assign(row,{action:"left-for-you",reason:"Personal decision"});
         highlightElement(entry.el,"missed");
         processedSet.add(entry.el);
         continue;
       }
       if (!safeEntry(entry) || (config.enabled && !m.key && !entry.descriptor.hasValue && ai.blocked(entry.descriptor))) {
         Object.assign(row,{action:"skipped-safety",reason:"Protected field"});
-        skippedSafety++;
         processedSet.add(entry.el);
         continue;
       }
-      if (m.action === "ignore" || m.action === "open_question") {
-        if(m.action==="ignore") Object.assign(row,{action:"skipped-safety",reason:"Excluded control"});
-        if (processedSet) processedSet.add(entry.el);
+      if (m.action === "ignore") {
+        Object.assign(row,{action:"skipped-safety",reason:"Excluded control"});
+        processedSet.add(entry.el);
+        continue;
+      }
+      if (!settings.overwriteExisting && (entry.descriptor.hasValue || hasCurrentValue(entry))) {
+        Object.assign(row,{action:"preserved",reason:"Existing value preserved"});
+        processedSet.add(entry.el);
+        continue;
+      }
+      if (m.action === "open_question") {
+        Object.assign(row,{action:"open-question",reason:"Write an answer or insert a template"});
+        processedSet.add(entry.el);
         continue;
       }
 
-      if (m.key && !entry.descriptor.hasValue && (m.action==="missed" ||
+      if (!entry.descriptor.hasValue && (m.action==="missed" ||
           (m.action==="no_profile_value" && entry.descriptor.tagName!=="textarea" && !entry.descriptor.skillGroup &&
           !(m.key==="experience.endDate" && profile.experience[m.sectionIndex]?.current)))) {
-        Object.assign(row,{action:"missed",reason:"Missing or invalid profile value"});
-        if (!entry.descriptor.hasValue) {
-          missed += 1;
-          missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
-          if (settings.highlightFields) {
-            highlightElement(entry.el, "missed");
-          }
-        }
+        Object.assign(row,{action:"missed",reason:m.key ? "Missing or invalid profile value" : "Required field has no confident match"});
+        highlightElement(entry.el, "missed");
         if (processedSet) processedSet.add(entry.el);
         continue;
       }
 
       if (m.action !== "fill") {
         processedSet.add(entry.el);
-        continue;
-      }
-
-      // Skip already-populated fields unless overwriteExisting is enabled
-      if (!settings.overwriteExisting && (entry.descriptor.hasValue ||
-          (entry.el.matches("textarea,input:not([type=checkbox]):not([type=radio])") && entry.el.value.trim()) ||
-          (entry.kind==="select" && !isSelectUnfilled(entry.el)))) {
-        row.reason="Existing value preserved";
-        if (processedSet) processedSet.add(entry.el);
         continue;
       }
 
@@ -1320,7 +1313,7 @@
         } else if (entry.kind === "radio-group" || entry.kind === "aria-radiogroup") {
           success = fillRadioGroup(entry, m.value);
         } else if (entry.kind === "custom-combobox") {
-          success = await fillCustomCombobox(entry, m.value, discovery);
+          success = await fillCustomCombobox(entry, m.value, discovery, requestId);
           if(entry.unconfirmed) m.confidence="unsure";
         } else if (entry.kind === "contenteditable") {
           entry.el.focus?.({ preventScroll: true });
@@ -1339,16 +1332,11 @@
 
       if (processedSet) processedSet.add(entry.el);
 
+      if (requestId !== lastHandledRequestId) return;
       remember();
       if (success) {
         Object.assign(row,{action:m.confidence==="unsure"?"unsure":"filled",reason:m.reason||(m.confidence==="unsure"?"Check match":"Profile match")});
-        if (m.confidence === "unsure") {
-          unsure += 1;
-          if (settings.highlightFields) highlightElement(entry.el, "unsure");
-        } else {
-          filled += 1;
-          if (settings.highlightFields) highlightElement(entry.el, "filled");
-        }
+        highlightElement(entry.el, row.action);
         await randomFieldDelay();
         // The Other input may only become visible after the choice event.
         if (discovery && (m.value==="Other" || entry.otherSelected) && custom.toLowerCase()!=="other") {
@@ -1366,9 +1354,7 @@
         }
       } else {
         Object.assign(row,{action:"missed",reason:constraintError(entry.el,m.value)||"Control rejected value or no matching option"});
-        missed += 1;
-        missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
-        if (settings.highlightFields) highlightElement(entry.el, "missed");
+        highlightElement(entry.el, "missed");
       }
     }
 
@@ -1387,7 +1373,7 @@
         run.calls++;
         const response = await sendMessageAsync({action:"AI_FILL_FIELDS",requestId,job,
           fields:batch.map(b => b.field)}).catch(() => null);
-        if (requestId !== lastHandledRequestId) return {filled,aiAssisted,aiSkippedOptions,skippedSafety,unsure,missed,missedLabels};
+        if (requestId !== lastHandledRequestId) return;
         if (response?.error) showShadowToast(response.error);
         const fresh = new Map(scanPageFields().entries.map(e => [e.el,e]));
         for (const {el,field} of batch) {
@@ -1397,18 +1383,9 @@
           if (result && current && applyMapping(current,field,result,settings.overwriteExisting)) {
             remember();
             Object.assign(run.rows.get(el),{action:"ai-assisted",key:result.source||"",reason:"AI mapping"});
-            aiAssisted++;
             markAi(el);
-            if (field.isRequired) {
-              const index = missedLabels.indexOf(getFriendlyMissedLabel(fresh.get(el).descriptor));
-              if (index >= 0) { missed--; missedLabels.splice(index,1); }
-            }
-          } else if (!fresh.get(el)?.descriptor.hasValue && fresh.has(el)) {
-            if (result) {
-              Object.assign(run.rows.get(el),{action:"missed",reason:"AI mapping could not be applied"});
-              missed++;
-              missedLabels.push(getFriendlyMissedLabel(fresh.get(el).descriptor));
-            }
+          } else if (result && current && !current.descriptor.hasValue) {
+            Object.assign(run.rows.get(el),{action:"missed",reason:"AI mapping could not be applied"});
             highlightElement(el,"missed");
           }
         }
@@ -1421,26 +1398,37 @@
           if (job.company && job.role && run.calls < 3) {
             run.calls++;
             const response = await sendMessageAsync({action:"AI_DRAFT_ANSWER",job,question,requestId}).catch(() => null);
-            if (requestId !== lastHandledRequestId || JSON.stringify(currentQuestion(el)) !== JSON.stringify(question)) continue;
+            if (requestId !== lastHandledRequestId) return;
+            if (JSON.stringify(currentQuestion(el)) !== JSON.stringify(question)) continue;
             if (response?.answer) {
               const remember=capture(entry);
-              insertTextIntoTarget(el,response.answer);
-              remember();
-              Object.assign(run.rows.get(el),{action:"ai-assisted",reason:"AI draft"});
-              markAi(el);
-              aiAssisted++;
-              continue;
+              if (insertTextIntoTarget(el,response.answer)) {
+                remember();
+                Object.assign(run.rows.get(el),{action:"ai-assisted",reason:"AI draft"});
+                markAi(el);
+                continue;
+              }
             }
           }
           Object.assign(run.rows.get(el),{action:"missed",reason:"No supported draft"});
           highlightElement(el,"missed");
-          missed++;
-          missedLabels.push(getFriendlyMissedLabel(entry.descriptor));
         }
       }
     }
-    return { filled, leftForYou, aiAssisted, aiSkippedOptions, skippedSafety, unsure, missed, missedLabels };
+    const rows = run.report.slice(firstRow);
+    const count = action => rows.filter(row => row.action === action).length;
+    const missedLabels = rows.filter(row => row.action === "missed").map(row => row.label);
+    return {
+      filled:count("filled"), leftForYou:count("left-for-you"), aiAssisted:count("ai-assisted"),
+      aiSkippedOptions, skippedSafety:count("skipped-safety"), unsure:count("unsure"),
+      missed:missedLabels.length, missedLabels
+    };
   }
+
+  const observationOptions = {
+    childList:true, subtree:true, attributes:true,
+    attributeFilter:["hidden","aria-hidden","inert","disabled","readonly","aria-disabled","aria-readonly","class","style"]
+  };
 
   function startDynamicObserver(profile, settings, processedSet, run) {
     if (dynamicObserver) {
@@ -1459,23 +1447,21 @@
     let running = false;
 
     const scheduleScan = () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
+      if (debounceTimer) return;
       debounceTimer = setTimeout(async () => {
+        debounceTimer = null;
         if (run.requestId !== lastHandledRequestId) return;
         if (running) return scheduleScan();
         running = true;
         try {
-          const { entries } = scanPageFields();
+          const { entries } = scanPageFields(dynamicObserver);
           const newEntries = entries.filter((e) => !processedSet.has(e.el));
           if (!newEntries.length) return;
           const delta = await fillMatchedEntries(entries, profile, settings, processedSet, run);
-          if (lastSummary && run.requestId === lastHandledRequestId) {
+          if (delta && lastSummary && run.requestId === lastHandledRequestId) {
             for (const k of ["filled","leftForYou","aiAssisted","aiSkippedOptions","skippedSafety","unsure","missed"]) lastSummary[k] += delta[k];
             lastSummary.missedLabels.push(...delta.missedLabels);
             if (delta.aiAssisted) showShadowToast(summaryText(lastSummary));
-          }
-          if (delta.aiAssisted || (settings.highlightFields && (delta.filled || delta.unsure || delta.missed))) {
-            scheduleHighlightAutoClear();
           }
         } catch {
           console.warn(LOG_PREFIX, "Dynamic observer fill failed.");
@@ -1487,7 +1473,7 @@
     dynamicObserver = new MutationObserver((mutations) => {
       const hasAddedElements = mutations.some(
         (m) =>
-          m.type === "attributes" || m.type === "childList" &&
+          (m.type === "attributes" && !isUiOwned(m.target)) || m.type === "childList" &&
           Array.from(m.addedNodes).some(
             (node) => node.nodeType === 1 && !isUiOwned(node)
           )
@@ -1495,8 +1481,9 @@
       if (hasAddedElements) scheduleScan();
     });
 
-    dynamicObserver.observe(rootTarget, { childList: true, subtree: true, attributes:true, attributeFilter:["hidden","aria-hidden"] });
-    if (run.config.enabled) scheduleScan();
+    dynamicObserver.observe(rootTarget, observationOptions);
+    // Catch fields inserted by input/change handlers during the initial pass.
+    scheduleScan();
 
     dynamicObserverTimerId = setTimeout(() => {
       if (dynamicObserver) {
@@ -1566,11 +1553,16 @@
       const data=await sendMessageAsync({action:"BG_FILL_DATA",requestId});
       if(!data) throw Error("Local storage unavailable. Retry Fill.");
       const {profile,settings}=data;
+      if (requestId !== lastHandledRequestId) throw Error("Fill cancelled.");
       allowOverwrite=settings.overwriteExisting;
-      savedAnswers=await sendMessageAsync({action:"BG_ANSWERS",requestId})||[];
+      highlightsEnabled=settings.highlightFields;
+      const answers=await sendMessageAsync({action:"BG_ANSWERS",requestId});
+      if (requestId !== lastHandledRequestId) throw Error("Fill cancelled.");
+      savedAnswers=answers||[];
 
       clearAllHighlights();
       const added=await expandSections(profile,settings);
+      if (requestId !== lastHandledRequestId) throw Error("Fill cancelled.");
       const { entries, fileInputs, skippedHidden = 0 } = scanPageFields();
       const processedSet = new WeakSet();
 
@@ -1581,9 +1573,7 @@
       const run = {report,submitted:new WeakSet(),rows:new WeakMap(),config:await getAiPublicConfig().catch(() => ({enabled:false})),requestId,calls:0};
       const res = await fillMatchedEntries(entries, profile, settings, processedSet, run);
 
-      if (res.aiAssisted || (settings.highlightFields && (res.filled || res.unsure || res.missed))) {
-        scheduleHighlightAutoClear();
-      }
+      if (!res || requestId !== lastHandledRequestId) throw Error("Fill cancelled.");
 
       startDynamicObserver(profile, settings, processedSet, run);
 
@@ -1638,13 +1628,15 @@
         return { ok: false, error: "No editable field selected." };
       }
 
-      const tag = target.tagName?.toLowerCase() || "";
-      const type = (target.type || "").toLowerCase();
-      if (!isElementVisible(target) || ignored(buildQuickDescriptorForElement(target)) || ["password", "hidden", "file", "submit", "button"].includes(type)) {
+      const {profile,settings} = await sendMessageAsync({action:"BG_FILL_DATA",requestId});
+      const entry = scanPageFields().entries.find(item => item.el === target);
+      if (!entry || !safeEntry(entry) || ai.review(entry.descriptor) ||
+          !["native","select","contenteditable"].includes(entry.kind)) {
         return { ok: false, error: "Cannot autofill this input type." };
       }
 
-      const {profile,settings} = await sendMessageAsync({action:"BG_FILL_DATA",requestId});
+      const tag = target.tagName.toLowerCase();
+      highlightsEnabled=settings.highlightFields;
       const names = globalThis.AutofillMatcher.resolveNameParts(profile?.personal);
 
       const lookup = {
@@ -1657,12 +1649,13 @@
         github: profile?.links?.github || ""
       };
 
-      if (!settings.overwriteExisting && (target.isContentEditable ? target.textContent : target.value)) return {ok:false,error:"Field already filled."};
+      if (!settings.overwriteExisting && hasCurrentValue(entry)) return {ok:false,error:"Field already filled."};
       const value = lookup[fieldKey] || "";
       if (!value) {
         return { ok: false, error: `No ${fieldKey} saved in active profile.` };
       }
 
+      const remember=capture(entry);
       let ok = false;
       if (tag === "select") {
         ok = fillSelectElement(target, value);
@@ -1675,10 +1668,8 @@
         ok = fillNativeTextOrTextarea(target, value);
       }
 
-      if (ok && settings.highlightFields) {
-        highlightElement(target, "filled");
-        scheduleHighlightAutoClear();
-      }
+      remember();
+      if (ok) highlightElement(target, "filled");
       return { ok };
     } catch (err) {
       console.warn(LOG_PREFIX, "fillSingleField failed:", err);
@@ -1880,17 +1871,15 @@
     floatingEl.style.left = `${Math.round(left)}px`;
   }
 
-  function insertTextIntoTarget(target, text) {
-    if (!target || !target.isConnected || !isElementVisible(target) || ignored(buildQuickDescriptorForElement(target))) return;
+  function insertTextIntoTarget(target, text, highlight = true) {
+    if (!target || isLocked(target) || !isElementVisible(target) || ignored(buildQuickDescriptorForElement(target))) return false;
     if (target.isContentEditable) {
       target.focus?.({ preventScroll: true });
       target.textContent = text;
       dispatchKeyAndInputEvents(target, text);
-    } else {
-      fillNativeTextOrTextarea(target, text);
-    }
-    highlightElement(target, "filled");
-    scheduleHighlightAutoClear();
+    } else if (!fillNativeTextOrTextarea(target, text)) return false;
+    if (highlight) highlightElement(target, "filled");
+    return true;
   }
 
   function addDraftControls(picker,target,company,role) {
@@ -1954,7 +1943,10 @@
       const entry=scanPageFields().entries.find(e=>e.el===target);
       if(!entry || !safeEntry(entry)) return;
       const remember=capture(entry);
-      insertTextIntoTarget(target,preview.value);
+      if (!insertTextIntoTarget(target,preview.value)) {
+        status.textContent = "This field rejected the draft.";
+        return;
+      }
       remember();
       markAi(target);
       removeAnswerPickerUi();
@@ -2062,7 +2054,10 @@
           const current=scanPageFields().entries.find(e=>e.el===targetEl);
           if(!current || !safeEntry(current) || (current.descriptor.hasValue && !allowOverwrite)) return;
           const remember=capture(current);
-          insertTextIntoTarget(targetEl, resolvedAnswer);
+          if (!resolvedAnswer || !insertTextIntoTarget(targetEl, resolvedAnswer)) {
+            showShadowToast("Check the answer and the field length limit.");
+            return;
+          }
           remember();
           removeAnswerPickerUi();
         });
@@ -2143,8 +2138,8 @@
       undo.type="button";
       undo.textContent="Undo";
       undo.onclick=async()=>{
-        const res=await sendMessageAsync({action:"BG_UNDO"});
-        toast.textContent="Restored "+res.restored+", unable to restore "+res.failed;
+        const res=await sendMessageAsync({action:"BG_UNDO"}).catch(()=>null);
+        toast.textContent=res?.ok ? "Restored "+res.restored+", unable to restore "+res.failed : "Undo unavailable.";
       };
       toast.style.maxHeight="50vh";
       toast.style.overflow="auto";
@@ -2273,7 +2268,7 @@
     if (message.action === "CS_AI_PREVIEW") {
       const {entries}=scanPageFields();
       const matches=globalThis.AutofillMatcher.matchFields(entries.map(e=>e.descriptor),{});
-      sendResponse({job:pageJob(),fields:candidates(entries,matches,100).map(b=>b.field),questions:entries.map(questionFor).filter(Boolean)});
+      sendResponse({job:pageJob(),fields:candidates(entries,matches,100,[],message.overwrite).map(b=>b.field),questions:entries.map(questionFor).filter(Boolean)});
       return true;
     }
     if (message.action === "CS_FILL_FORM") {
