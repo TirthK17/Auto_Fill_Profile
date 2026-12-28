@@ -55,10 +55,18 @@ async function run() {
     await popup.waitForSelector("#completeness");
     assert.ok(await popup.isChecked("#emptyOnly"));
     assert.match(await popup.textContent("#missing"),/phone/i);
+    const waitForOverwrite=async expected=>{
+      await popup.waitForFunction(()=>!document.querySelector("#emptyOnly")?.disabled);
+      for(let i=0;i<40;i++){
+        if((await popup.evaluate(()=>globalThis.AutofillStorage.getSettings())).overwriteExisting===expected) return;
+        await popup.waitForTimeout(25);
+      }
+      assert.equal((await popup.evaluate(()=>globalThis.AutofillStorage.getSettings())).overwriteExisting,expected);
+    };
     await popup.uncheck("#emptyOnly");
-    await popup.waitForFunction(async()=> (await globalThis.AutofillStorage.getSettings()).overwriteExisting);
+    await waitForOverwrite(true);
     await popup.check("#emptyOnly");
-    await popup.waitForFunction(async()=> !(await globalThis.AutofillStorage.getSettings()).overwriteExisting);
+    await waitForOverwrite(false);
     await popup.close();
     await options.reload();
     await options.waitForSelector("#answerSearch");
